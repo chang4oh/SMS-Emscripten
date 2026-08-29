@@ -17,15 +17,20 @@ target_link_options(chat PRIVATE
         "-sEXPORT_NAME=createChat"
 )
 
-set_target_properties(chat PROPERTIES SUFFIX ".js")
+set_target_properties(chat PROPERTIES
+    OUTPUT_NAME "offline_core"
+    SUFFIX ".js"
+)
 
-# Keep all browser assets beside chat.js and chat.wasm. This is a build
+# Keep all browser assets beside offline_core.js and offline_core.wasm. This is a build
 # dependency (rather than a manual copy), so the served application cannot
 # get out of sync with the Emscripten module API.
 set(WEB_ASSETS
         index.html
         app.js
         storage.js
+        cloud-config.js
+        cloud.js
         styles.css
 )
 

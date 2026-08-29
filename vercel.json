@@ -1,0 +1,21 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "builds": [
+    { "src": "index.html", "use": "@vercel/static" },
+    { "src": "app.js", "use": "@vercel/static" },
+    { "src": "storage.js", "use": "@vercel/static" },
+    { "src": "cloud-config.js", "use": "@vercel/static" },
+    { "src": "cloud.js", "use": "@vercel/static" },
+    { "src": "styles.css", "use": "@vercel/static" },
+    { "src": "offline_core.js", "use": "@vercel/static" },
+    { "src": "offline_core.wasm", "use": "@vercel/static" }
+  ],
+  "headers": [
+    {
+      "source": "/offline_core.wasm",
+      "headers": [
+        { "key": "Content-Type", "value": "application/wasm" }
+      ]
+    }
+  ]
+}

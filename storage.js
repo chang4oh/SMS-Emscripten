@@ -1,6 +1,6 @@
 (() => {
     const DB_NAME = 'offline-cpp-chat';
-    const DB_VERSION = 1;
+    const DB_VERSION = 2;
     const META_ACTIVE_ROOM = 'active-room-id';
     const META_LEGACY_MIGRATED = 'legacy-storage-migrated';
 
@@ -107,6 +107,25 @@
             const transaction = this.#db.transaction(['messages', 'outbox'], 'readwrite');
             transaction.objectStore('messages').put(message);
             transaction.objectStore('outbox').put(outboxItem);
+            await transactionResult(transaction);
+        }
+
+        async saveMessage(message) {
+            const transaction = this.#db.transaction('messages', 'readwrite');
+            transaction.objectStore('messages').put(message);
+            await transactionResult(transaction);
+        }
+
+        async saveRoomAndOutbox(room, outboxItem) {
+            const transaction = this.#db.transaction(['rooms', 'outbox'], 'readwrite');
+            transaction.objectStore('rooms').put(room);
+            transaction.objectStore('outbox').put(outboxItem);
+            await transactionResult(transaction);
+        }
+
+        async removeOutboxItem(outboxId) {
+            const transaction = this.#db.transaction('outbox', 'readwrite');
+            transaction.objectStore('outbox').delete(outboxId);
             await transactionResult(transaction);
         }
     }

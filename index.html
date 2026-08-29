@@ -11,15 +11,19 @@
 <div class="app-shell">
     <aside class="sidebar" aria-label="Chat navigation">
         <div class="brand">
-            <p class="eyebrow">LOCAL PROTOTYPE</p>
+            <p class="eyebrow">OFFLINE-CAPABLE CHAT</p>
             <h1>Chat rooms</h1>
-            <p>Stored in this browser until cloud sync is connected.</p>
+            <p>Saved locally first, then synchronized only with your authorized cloud rooms.</p>
         </div>
 
         <section class="profile-card" aria-labelledby="profile-heading">
-            <h2 id="profile-heading">Your local profile</h2>
+            <h2 id="profile-heading">Your profile</h2>
             <label for="profile-name">Display name</label>
             <input id="profile-name" type="text" maxlength="40" autocomplete="nickname">
+            <label for="profile-username">Unique user name</label>
+            <input id="profile-username" type="text" maxlength="32" autocomplete="username"
+                   autocapitalize="none" spellcheck="false" disabled>
+            <p class="form-help">Cloud connection assigns a temporary name; you can change it when it is available.</p>
             <p id="profile-id" class="identity-value"></p>
             <p id="profile-created" class="muted"></p>
         </section>
@@ -62,7 +66,7 @@
         <p>The assistant will help people use the app. It will not receive room messages unless a member explicitly asks it to summarize an authorized room.</p>
         <div class="assistant-note">
             <strong>Local phase</strong>
-            <span>Room settings are saved locally. Password-protected access and AI responses are enabled only after the secure cloud service is connected.</span>
+            <span>Local rooms stay private to this browser. Password-protected rooms are created only through the secure cloud service, and AI remains off until it is explicitly added.</span>
         </div>
     </aside>
 </div>
@@ -72,7 +76,7 @@
         <input id="room-form-mode" type="hidden" value="create">
         <div class="dialog-heading">
             <div>
-                <p class="eyebrow">LOCAL ROOM</p>
+                <p class="eyebrow">ROOM SETTINGS</p>
                 <h2 id="room-dialog-title">Create a chat room</h2>
             </div>
             <button id="close-room-dialog-btn" class="icon-button" type="button" aria-label="Close room dialog">×</button>
@@ -92,7 +96,7 @@
         <div id="password-fields" class="password-fields" hidden>
             <label for="room-password">Room password</label>
             <input id="room-password" type="password" minlength="8" maxlength="128" autocomplete="new-password">
-            <p class="form-help">The local prototype never saves this password. The hosted app will hash and verify it on the server.</p>
+            <p class="form-help">This password is never saved in the browser. A connected cloud service hashes and verifies it on the server.</p>
         </div>
 
         <label class="checkbox-row" for="room-ai-enabled">
@@ -111,8 +115,11 @@
     </form>
 </dialog>
 
-<script src="chat.js"></script>
+<script src="offline_core.js"></script>
 <script src="storage.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.95.0/dist/umd/supabase.js"></script>
+<script src="cloud-config.js"></script>
+<script src="cloud.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
