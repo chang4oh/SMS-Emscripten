@@ -8,6 +8,7 @@
         profileId: document.getElementById('profile-id'),
         profileCreated: document.getElementById('profile-created'),
         createRoomButton: document.getElementById('create-room-btn'),
+        joinRoomButton: document.getElementById('join-room-btn'),
         roomList: document.getElementById('room-list'),
         roomTitle: document.getElementById('room-title'),
         roomAccessBadge: document.getElementById('room-access-badge'),
@@ -31,7 +32,15 @@
         roomFormError: document.getElementById('room-form-error'),
         saveRoomButton: document.getElementById('save-room-btn'),
         closeRoomDialogButton: document.getElementById('close-room-dialog-btn'),
-        cancelRoomButton: document.getElementById('cancel-room-btn')
+        cancelRoomButton: document.getElementById('cancel-room-btn'),
+        joinRoomDialog: document.getElementById('join-room-dialog'),
+        joinRoomForm: document.getElementById('join-room-form'),
+        joinRoomId: document.getElementById('join-room-id'),
+        joinRoomPassword: document.getElementById('join-room-password'),
+        joinRoomFormError: document.getElementById('join-room-form-error'),
+        joinRoomSubmitButton: document.getElementById('join-room-submit-btn'),
+        closeJoinRoomDialogButton: document.getElementById('close-join-room-dialog-btn'),
+        cancelJoinRoomButton: document.getElementById('cancel-join-room-btn')
     };
 
     const state = {
@@ -78,6 +87,15 @@
 
     function messageForError(error) {
         return error instanceof Error ? error.message : String(error);
+    }
+
+    function joinPasswordError(password) {
+        if (!password) return '';
+        const byteLength = new TextEncoder().encode(password).length;
+        if (password.length < 8 || password.length > 128 || byteLength > 72) {
+            return 'Room passwords need 8 to 128 characters and may not exceed 72 UTF-8 bytes.';
+        }
+        return '';
     }
 
     function setStatus(message, isError = false) {
@@ -268,7 +286,11 @@
             ? (hasRemoteRoom(room) ? 'AI setting saved · AI is off for now' : 'AI can be enabled after cloud setup')
             : 'No room AI';
         dom.roomId.textContent = room.remotePublicId ? `Room ID: ${room.remotePublicId}` : shortId(room.id);
-        dom.editRoomButton.disabled = false;
+        const canEditRoom = !hasRemoteRoom(room) || room.memberRole === 'owner';
+        dom.editRoomButton.disabled = !canEditRoom;
+        dom.editRoomButton.title = canEditRoom
+            ? 'Change this room’s settings'
+            : 'Only the room owner can change these settings';
     }
 
     function renderMessages() {
@@ -306,6 +328,10 @@
 
     function render() {
         renderProfile();
+        dom.joinRoomButton.disabled = !state.cloudReady;
+        dom.joinRoomButton.title = state.cloudReady
+            ? 'Join a cloud chat room by its room ID'
+            : 'Join rooms becomes available after cloud chat connects';
         renderRoomList();
         renderRoom();
         renderMessages();
@@ -661,6 +687,79 @@
         if (dom.roomDialog.open) dom.roomDialog.close();
     }
 
+    function clearJoinRoomFormError() {
+        dom.joinRoomFormError.textContent = '';
+    }
+
+    function openJoinRoomDialog() {
+        if (!state.cloudReady) {
+            setStatus('Connect to cloud chat before joining a shared room.', true);
+            return;
+        }
+
+        dom.joinRoomForm.reset();
+        clearJoinRoomFormError();
+        dom.joinRoomDialog.showModal();
+        dom.joinRoomId.focus();
+    }
+
+    function closeJoinRoomDialog() {
+        dom.joinRoomForm.reset();
+        if (dom.joinRoomDialog.open) dom.joinRoomDialog.close();
+    }
+
+    async function joinRoom(event) {
+        event.preventDefault();
+        clearJoinRoomFormError();
+
+        if (!state.cloudReady) {
+            dom.joinRoomFormError.textContent = 'Cloud chat is not connected yet. Please try again in a moment.';
+            return;
+        }
+
+        const roomPublicId = dom.joinRoomId.value.trim();
+        const password = dom.joinRoomPassword.value;
+        if (!roomPublicId) {
+            dom.joinRoomFormError.textContent = 'Enter the room ID shared by the room owner.';
+            return;
+        }
+        if (roomPublicId.length > 120) {
+            dom.joinRoomFormError.textContent = 'That room ID is too long.';
+            return;
+        }
+
+        const passwordError = joinPasswordError(password);
+        if (passwordError) {
+            dom.joinRoomFormError.textContent = passwordError;
+            return;
+        }
+
+        dom.joinRoomSubmitButton.disabled = true;
+        try {
+            const result = await state.cloud.joinRoom({
+                roomPublicId,
+                ...(password ? { password } : {})
+            });
+            const room = await upsertRemoteRoom(result.room);
+            state.activeRoomId = room.id;
+            await state.repository.saveActiveRoom(room.id);
+            closeJoinRoomDialog();
+            render();
+            setStatus('Joined the room. Loading its cloud messages…');
+
+            try {
+                await loadCloudRoom(room, false);
+                setStatus(`Joined ${room.name}. New messages will update automatically.`);
+            } catch (error) {
+                setStatus(`Joined ${room.name}, but could not load its messages: ${messageForError(error)}`, true);
+            }
+        } catch (error) {
+            dom.joinRoomFormError.textContent = messageForError(error);
+        } finally {
+            dom.joinRoomSubmitButton.disabled = false;
+        }
+    }
+
     async function saveRoom(event) {
         event.preventDefault();
         clearRoomFormError();
@@ -907,11 +1006,23 @@
         dom.profileName.addEventListener('change', saveProfile);
         dom.profileUsername.addEventListener('change', saveProfile);
         dom.createRoomButton.addEventListener('click', () => openRoomDialog('create'));
+        dom.joinRoomButton.addEventListener('click', openJoinRoomDialog);
         dom.editRoomButton.addEventListener('click', () => openRoomDialog('edit'));
         dom.roomAccess.addEventListener('change', setPasswordVisibility);
         dom.roomForm.addEventListener('submit', saveRoom);
         dom.closeRoomDialogButton.addEventListener('click', closeRoomDialog);
         dom.cancelRoomButton.addEventListener('click', closeRoomDialog);
+        dom.roomDialog.addEventListener('close', () => {
+            dom.roomPassword.value = '';
+            clearRoomFormError();
+        });
+        dom.joinRoomForm.addEventListener('submit', joinRoom);
+        dom.closeJoinRoomDialogButton.addEventListener('click', closeJoinRoomDialog);
+        dom.cancelJoinRoomButton.addEventListener('click', closeJoinRoomDialog);
+        dom.joinRoomDialog.addEventListener('close', () => {
+            dom.joinRoomForm.reset();
+            clearJoinRoomFormError();
+        });
         dom.messageForm.addEventListener('submit', sendMessage);
         window.addEventListener('online', () => {
             void connectCloud();

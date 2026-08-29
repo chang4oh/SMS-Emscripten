@@ -30,7 +30,10 @@
 
         <div class="room-list-heading">
             <h2>Your rooms</h2>
-            <button id="create-room-btn" class="button secondary" type="button">Create room</button>
+            <div class="room-list-actions">
+                <button id="join-room-btn" class="button secondary" type="button" disabled>Join</button>
+                <button id="create-room-btn" class="button secondary" type="button">Create</button>
+            </div>
         </div>
         <nav id="room-list" class="room-list" aria-label="Your chat rooms"></nav>
     </aside>
@@ -111,6 +114,34 @@
         <div class="dialog-actions">
             <button id="cancel-room-btn" class="button secondary" type="button">Cancel</button>
             <button id="save-room-btn" class="button primary" type="submit">Create room</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog id="join-room-dialog" aria-labelledby="join-room-dialog-title">
+    <form id="join-room-form" method="dialog">
+        <div class="dialog-heading">
+            <div>
+                <p class="eyebrow">JOIN A ROOM</p>
+                <h2 id="join-room-dialog-title">Join a chat room</h2>
+            </div>
+            <button id="close-join-room-dialog-btn" class="icon-button" type="button" aria-label="Close join room dialog">×</button>
+        </div>
+
+        <label for="join-room-id">Room ID</label>
+        <input id="join-room-id" type="text" maxlength="120" required autocomplete="off"
+               autocapitalize="none" spellcheck="false" enterkeyhint="go"
+               placeholder="Ask the room owner for the room ID">
+        <p class="form-help">The owner can find this ID in the room header. Public and unlisted rooms can be joined with the ID.</p>
+
+        <label for="join-room-password">Room password <span class="muted">(only if required)</span></label>
+        <input id="join-room-password" type="password" maxlength="128" autocomplete="current-password">
+        <p class="form-help">This password is sent only to the secure cloud service and is never saved in this browser.</p>
+
+        <p id="join-room-form-error" class="form-error" role="alert"></p>
+        <div class="dialog-actions">
+            <button id="cancel-join-room-btn" class="button secondary" type="button">Cancel</button>
+            <button id="join-room-submit-btn" class="button primary" type="submit">Join room</button>
         </div>
     </form>
 </dialog>

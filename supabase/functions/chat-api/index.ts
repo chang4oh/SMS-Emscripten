@@ -326,7 +326,9 @@ async function updateRoom(user: User, payload: Record<string, unknown>) {
 
 async function joinRoom(user: User, payload: Record<string, unknown>) {
   const requestedRoomId = typeof payload.roomId === 'string' && UUID_PATTERN.test(payload.roomId) ? payload.roomId : null;
-  const requestedPublicId = typeof payload.roomPublicId === 'string' ? payload.roomPublicId.trim() : null;
+  const requestedPublicId = !requestedRoomId && typeof payload.roomPublicId === 'string'
+    ? normalizedText(payload.roomPublicId, 'Room ID', 120)
+    : null;
   if (!requestedRoomId && !requestedPublicId) throw new RequestError(400, 'A room ID is required.');
 
   let roomQuery = admin.from('rooms').select(ROOM_FIELDS).is('archived_at', null);
@@ -346,7 +348,7 @@ async function joinRoom(user: User, payload: Record<string, unknown>) {
   if (membership && !membership.left_at) return { ...room, member_role: membership.role };
 
   if (room.access_mode === 'password') {
-    const password = typeof payload.password === 'string' ? payload.password : '';
+    const password = optionalRoomPassword(payload.password);
     const { data: secret, error: secretError } = await admin
       .from('room_passwords')
       .select('password_hash')
