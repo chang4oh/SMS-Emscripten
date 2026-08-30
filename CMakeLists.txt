@@ -22,11 +22,29 @@ set_target_properties(chat PROPERTIES
     SUFFIX ".js"
 )
 
+# Vercel's static deployment reads the Emscripten loader and WebAssembly file
+# from the project root. Keep that deploy surface in sync whenever the web
+# target is built, while retaining the normal CMake output in the build tree.
+if (EMSCRIPTEN)
+    add_custom_command(TARGET chat POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                "$<TARGET_FILE:chat>"
+                "${CMAKE_CURRENT_SOURCE_DIR}/offline_core.js"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                "${CMAKE_CURRENT_BINARY_DIR}/offline_core.wasm"
+                "${CMAKE_CURRENT_SOURCE_DIR}/offline_core.wasm"
+        COMMENT "Staging Emscripten artifacts for Vercel"
+        VERBATIM
+    )
+endif()
+
 # Keep all browser assets beside offline_core.js and offline_core.wasm. This is a build
 # dependency (rather than a manual copy), so the served application cannot
 # get out of sync with the Emscripten module API.
 set(WEB_ASSETS
         index.html
+        privacy.html
+        terms.html
         app.js
         storage.js
         cloud-config.js

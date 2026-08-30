@@ -1,3 +1,5 @@
 .gitattributes
 build/
 .idea/
+/offline_core.js
+/offline_core.wasm

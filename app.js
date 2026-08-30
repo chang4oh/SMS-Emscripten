@@ -3,96 +3,186 @@
     const MAX_LEGACY_MESSAGES = 500;
 
     const dom = {
+        profileAvatar: document.getElementById('profile-avatar'),
+        profileHeading: document.getElementById('profile-heading'),
         profileName: document.getElementById('profile-name'),
-        profileUsername: document.getElementById('profile-username'),
-        profileId: document.getElementById('profile-id'),
+        profileColor: document.getElementById('profile-color'),
+        saveProfileButton: document.getElementById('save-profile-btn'),
+        copyUniqueIdButton: document.getElementById('copy-unique-id-btn'),
+        profileAccountState: document.getElementById('profile-account-state'),
         profileCreated: document.getElementById('profile-created'),
+        accountButton: document.getElementById('account-btn'),
+        browseRoomsButton: document.getElementById('browse-rooms-btn'),
+        friendsButton: document.getElementById('friends-btn'),
+        metricsButton: document.getElementById('metrics-btn'),
         createRoomButton: document.getElementById('create-room-btn'),
         joinRoomButton: document.getElementById('join-room-btn'),
         roomList: document.getElementById('room-list'),
+        emptyRoomList: document.getElementById('empty-room-list'),
+        connectionLabel: document.getElementById('connection-label'),
+        roomKicker: document.getElementById('room-kicker'),
         roomTitle: document.getElementById('room-title'),
         roomAccessBadge: document.getElementById('room-access-badge'),
         roomAiBadge: document.getElementById('room-ai-badge'),
-        roomId: document.getElementById('room-id'),
+        roomSubtitle: document.getElementById('room-subtitle'),
+        membersButton: document.getElementById('members-btn'),
         editRoomButton: document.getElementById('edit-room-btn'),
         status: document.getElementById('status'),
         chatBox: document.getElementById('chat-box'),
         messageForm: document.getElementById('message-form'),
         messageInput: document.getElementById('message-input'),
         sendButton: document.getElementById('send-btn'),
+        contextRail: document.getElementById('context-rail'),
+        mobileContextCloseButton: document.getElementById('mobile-context-close-btn'),
+        contextTabs: Array.from(document.querySelectorAll('.context-tab')),
+        contextPanes: Array.from(document.querySelectorAll('.context-pane')),
+        contextRoomName: document.getElementById('context-room-name'),
+        contextAccess: document.getElementById('context-access'),
+        contextColors: document.getElementById('context-colors'),
+        contextAi: document.getElementById('context-ai'),
+        leaveRoomButton: document.getElementById('leave-room-btn'),
+        refreshMembersButton: document.getElementById('refresh-members-btn'),
+        contextMemberList: document.getElementById('context-member-list'),
+        assistantState: document.getElementById('assistant-state'),
+        summarizeRoomButton: document.getElementById('summarize-room-btn'),
+        mobileRoomsButton: document.getElementById('mobile-rooms-btn'),
+        mobileBrowseButton: document.getElementById('mobile-browse-btn'),
+        mobileCreateButton: document.getElementById('mobile-create-btn'),
+        mobilePeopleButton: document.getElementById('mobile-people-btn'),
+        mobileAccountButton: document.getElementById('mobile-account-btn'),
         roomDialog: document.getElementById('room-dialog'),
         roomForm: document.getElementById('room-form'),
         roomFormMode: document.getElementById('room-form-mode'),
         roomDialogTitle: document.getElementById('room-dialog-title'),
+        roomPermissionNote: document.getElementById('room-permission-note'),
+        roomSettingsFields: document.getElementById('room-settings-fields'),
         roomName: document.getElementById('room-name'),
+        roomNameOptional: document.getElementById('room-name-optional'),
         roomAccess: document.getElementById('room-access'),
         passwordFields: document.getElementById('password-fields'),
         roomPassword: document.getElementById('room-password'),
         roomAiEnabled: document.getElementById('room-ai-enabled'),
+        roomColorsEnabled: document.getElementById('room-colors-enabled'),
+        roomAiUserList: document.getElementById('room-ai-user-list'),
+        newAiUserName: document.getElementById('new-ai-user-name'),
+        addAiUserButton: document.getElementById('add-ai-user-btn'),
+        roomSettingsMemberList: document.getElementById('room-settings-member-list'),
+        roomDangerZone: document.getElementById('room-danger-zone'),
+        deleteRoomButton: document.getElementById('delete-room-btn'),
         roomFormError: document.getElementById('room-form-error'),
         saveRoomButton: document.getElementById('save-room-btn'),
         closeRoomDialogButton: document.getElementById('close-room-dialog-btn'),
         cancelRoomButton: document.getElementById('cancel-room-btn'),
         joinRoomDialog: document.getElementById('join-room-dialog'),
         joinRoomForm: document.getElementById('join-room-form'),
-        joinRoomId: document.getElementById('join-room-id'),
+        joinRoomName: document.getElementById('join-room-name'),
         joinRoomPassword: document.getElementById('join-room-password'),
         joinRoomFormError: document.getElementById('join-room-form-error'),
         joinRoomSubmitButton: document.getElementById('join-room-submit-btn'),
         closeJoinRoomDialogButton: document.getElementById('close-join-room-dialog-btn'),
-        cancelJoinRoomButton: document.getElementById('cancel-join-room-btn')
+        cancelJoinRoomButton: document.getElementById('cancel-join-room-btn'),
+        browseRoomsDialog: document.getElementById('browse-rooms-dialog'),
+        browseRoomsForm: document.getElementById('browse-rooms-form'),
+        browseQuery: document.getElementById('browse-query'),
+        browseResultsStatus: document.getElementById('browse-results-status'),
+        browseResults: document.getElementById('browse-results'),
+        closeBrowseRoomsDialogButton: document.getElementById('close-browse-rooms-dialog-btn'),
+        cancelBrowseRoomsButton: document.getElementById('cancel-browse-rooms-btn'),
+        accountDialog: document.getElementById('account-dialog'),
+        accountSummary: document.getElementById('account-summary'),
+        guestUpgradePanel: document.getElementById('guest-upgrade-panel'),
+        upgradeEmail: document.getElementById('upgrade-email'),
+        upgradeEmailButton: document.getElementById('upgrade-email-btn'),
+        linkGoogleButton: document.getElementById('link-google-btn'),
+        setPasswordPanel: document.getElementById('set-password-panel'),
+        newAccountPassword: document.getElementById('new-account-password'),
+        setPasswordButton: document.getElementById('set-password-btn'),
+        signInPanel: document.getElementById('sign-in-panel'),
+        signInEmail: document.getElementById('sign-in-email'),
+        signInPassword: document.getElementById('sign-in-password'),
+        signInButton: document.getElementById('sign-in-btn'),
+        signInGoogleButton: document.getElementById('sign-in-google-btn'),
+        signedInPanel: document.getElementById('signed-in-panel'),
+        signOutButton: document.getElementById('sign-out-btn'),
+        signedOutPanel: document.getElementById('signed-out-panel'),
+        continueGuestButton: document.getElementById('continue-guest-btn'),
+        accountFormError: document.getElementById('account-form-error'),
+        closeAccountDialogButton: document.getElementById('close-account-dialog-btn'),
+        cancelAccountButton: document.getElementById('cancel-account-btn'),
+        friendsDialog: document.getElementById('friends-dialog'),
+        friendsGuestNote: document.getElementById('friends-guest-note'),
+        friendAddControls: document.getElementById('friend-add-controls'),
+        friendUniqueId: document.getElementById('friend-unique-id'),
+        requestFriendButton: document.getElementById('request-friend-btn'),
+        friendsList: document.getElementById('friends-list'),
+        friendsFormError: document.getElementById('friends-form-error'),
+        closeFriendsDialogButton: document.getElementById('close-friends-dialog-btn'),
+        cancelFriendsButton: document.getElementById('cancel-friends-btn'),
+        metricsDialog: document.getElementById('metrics-dialog'),
+        metricsNote: document.getElementById('metrics-note'),
+        metricsGrid: document.getElementById('metrics-grid'),
+        closeMetricsDialogButton: document.getElementById('close-metrics-dialog-btn'),
+        cancelMetricsButton: document.getElementById('cancel-metrics-btn')
     };
 
     const state = {
         module: null,
         engine: null,
         repository: null,
+        repositoryScope: null,
         profile: null,
         rooms: [],
         messagesByRoom: new Map(),
         activeRoomId: null,
         cloud: null,
         cloudReady: false,
-        cloudConnectPromise: null,
-        cloudSubscriptionRoomId: null
+        cloudSubscriptionRoomId: null,
+        auth: { userId: null, isAnonymous: true, email: null, ready: false },
+        authEpoch: 0,
+        authReconcilePromise: Promise.resolve(),
+        isSiteAdmin: false,
+        context: 'info',
+        members: [],
+        aiUsers: [],
+        publicRooms: [],
+        friends: [],
+        presenceTimer: null,
+        browseTimer: null,
+        browseRequestId: 0
     };
 
     const now = () => new Date().toISOString();
-
     const cloudUuid = () => window.createCloudUuid?.() ?? crypto.randomUUID();
+    const remoteRoom = (room) => Boolean(room?.remoteId);
+    const cloudConfigured = () => Boolean(window.ChatCloudConfig?.enabled && window.CloudChatAdapter);
 
     function createId(prefix) {
-        if (crypto.randomUUID) {
-            return `${prefix}_${crypto.randomUUID()}`;
-        }
-
+        if (crypto.randomUUID) return prefix + '_' + crypto.randomUUID();
         const values = new Uint32Array(4);
         crypto.getRandomValues(values);
-        return `${prefix}_${Array.from(values, (value) => value.toString(16)).join('')}`;
+        return prefix + '_' + Array.from(values, (value) => value.toString(16)).join('');
     }
 
-    function guestName(id) {
-        return `Guest-${id.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase()}`;
+    function localGuestName(id) {
+        return 'Guest-' + id.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase();
     }
 
-    function shortId(id) {
-        return `ID: ${id.slice(0, 18)}…`;
-    }
-
-    function formatDate(value) {
+    function formatDate(value, dateOnly = false) {
         const date = new Date(value);
         if (Number.isNaN(date.getTime())) return 'Unknown date';
-        return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
+        return new Intl.DateTimeFormat(undefined, dateOnly
+            ? { dateStyle: 'medium' }
+            : { dateStyle: 'medium', timeStyle: 'short' }).format(date);
     }
 
     function messageForError(error) {
         return error instanceof Error ? error.message : String(error);
     }
 
-    function joinPasswordError(password) {
+    function passwordError(password) {
         if (!password) return '';
-        const byteLength = new TextEncoder().encode(password).length;
-        if (password.length < 8 || password.length > 128 || byteLength > 72) {
+        const bytes = new TextEncoder().encode(password).length;
+        if (password.length < 8 || password.length > 128 || bytes > 72) {
             return 'Room passwords need 8 to 128 characters and may not exceed 72 UTF-8 bytes.';
         }
         return '';
@@ -111,52 +201,98 @@
         return state.messagesByRoom.get(roomId) ?? [];
     }
 
+    function accessLabel(roomOrAccess) {
+        const access = typeof roomOrAccess === 'string' ? roomOrAccess : roomOrAccess?.accessMode;
+        return access === 'private' || access === 'password' ? 'Private' : 'Public';
+    }
+
+    function localOrCloudLabel(room) {
+        if (remoteRoom(room)) return 'Cloud room';
+        return 'Saved only in this browser';
+    }
+
+    function deliveryLabel(message) {
+        return {
+            local: 'Saved locally',
+            pending: 'Saved locally · waiting for cloud',
+            synced: 'Delivered',
+            failed: 'Needs attention'
+        }[message.syncState] ?? 'Saved locally';
+    }
+
+    function roomCapabilities(room) {
+        return room?.capabilities ?? {};
+    }
+
+    function canEditRoom(room) {
+        return Boolean(room && (!remoteRoom(room) || roomCapabilities(room).can_edit_room));
+    }
+
+    function canManageAi(room) {
+        return Boolean(room && (!remoteRoom(room) || roomCapabilities(room).can_manage_ai));
+    }
+
+    function canManageRoles(room) {
+        return Boolean(roomCapabilities(room).can_manage_roles);
+    }
+
+    function canModerate(room) {
+        return Boolean(roomCapabilities(room).can_moderate);
+    }
+
+    function canDeleteRoom(room) {
+        return Boolean(room && (!remoteRoom(room) || roomCapabilities(room).can_delete_room));
+    }
+
+    function activeCloudIdentity() {
+        return Boolean(state.cloudReady && state.auth.userId);
+    }
+
+    function isGuest() {
+        return Boolean(state.auth.userId && state.auth.isAnonymous);
+    }
+
+    function isRegistered() {
+        return Boolean(state.auth.userId && !state.auth.isAnonymous);
+    }
+
     function setMessages(messages) {
         state.messagesByRoom = new Map();
         for (const message of messages) {
-            const roomMessages = state.messagesByRoom.get(message.roomId) ?? [];
-            roomMessages.push(message);
-            state.messagesByRoom.set(message.roomId, roomMessages);
+            const list = state.messagesByRoom.get(message.roomId) ?? [];
+            list.push(message);
+            state.messagesByRoom.set(message.roomId, list);
         }
     }
 
-    function cloudIsConfigured() {
-        return Boolean(window.ChatCloudConfig?.enabled && window.CloudChatAdapter);
+    function replaceRoom(room) {
+        state.rooms = [
+            ...state.rooms.filter((candidate) => candidate.id !== room.id),
+            room
+        ].sort((left, right) => String(right.updatedAt).localeCompare(String(left.updatedAt)));
     }
 
-    function hasRemoteRoom(room) {
-        return Boolean(room?.remoteId);
+    function replaceMessage(message) {
+        const messages = getMessages(message.roomId);
+        const index = messages.findIndex((candidate) => candidate.id === message.id
+            || (message.remoteId && candidate.remoteId === message.remoteId)
+            || (message.clientMessageId && candidate.clientMessageId === message.clientMessageId));
+        if (index >= 0) messages[index] = message;
+        else messages.push(message);
+        messages.sort((left, right) => String(left.clientCreatedAt).localeCompare(String(right.clientCreatedAt)));
+        state.messagesByRoom.set(message.roomId, messages);
     }
 
-    function accessLabel(room) {
-        const accessMode = typeof room === 'string' ? room : room?.accessMode;
-        return {
-            public: 'Public',
-            unlisted: 'Unlisted',
-            password: hasRemoteRoom(room) ? 'Password protected' : 'Password needs cloud',
-            invite_only: 'Invite only'
-        }[accessMode] ?? 'Unknown access';
+    async function persistRoom(room) {
+        await state.repository.saveRoom(room);
+        replaceRoom(room);
+        return room;
     }
 
-    function roomLocationLabel(room) {
-        if (hasRemoteRoom(room)) return 'Cloud room';
-        if (room?.syncState === 'pending') return 'Cloud sync pending';
-        if (room?.syncState === 'failed') return 'Cloud sync needs attention';
-        return 'Local only';
-    }
-
-    function deliveryLabel(syncState) {
-        return {
-            local: 'Saved locally',
-            pending: 'Saved locally · waiting for cloud sync',
-            synced: 'Synced',
-            failed: 'Needs retry'
-        }[syncState] ?? 'Saved locally';
-    }
-
-    function isPermanentCloudFailure(error) {
-        const status = Number(error?.status);
-        return status >= 400 && status < 500 && ![401, 409, 429].includes(status);
+    async function saveMessage(message) {
+        await state.repository.saveMessage(message);
+        replaceMessage(message);
+        return message;
     }
 
     function legacyMessages() {
@@ -171,24 +307,22 @@
         }
     }
 
-    async function createInitialSnapshot() {
+    async function createLocalSeed() {
         const profileId = createId('local_user');
-        const profileCreatedAt = now();
-        const profile = state.engine.normalizeProfile(profileId, guestName(profileId), profileCreatedAt);
-        const importedMessages = legacyMessages();
-        const roomCreatedAt = now();
+        const createdAt = now();
+        const profile = state.engine.normalizeProfile(profileId, localGuestName(profileId), createdAt);
+        const imported = legacyMessages();
         const room = state.engine.createRoom(
-            createId('room'),
-            importedMessages.length ? 'Legacy chat' : 'Local chat',
+            createId('local_room'),
+            imported.length ? 'Legacy chat' : 'Local chat',
             profile.id,
             'public',
             false,
             false,
-            roomCreatedAt,
-            roomCreatedAt
+            createdAt,
+            createdAt
         );
-
-        const messages = importedMessages.map((message, index) => state.engine.createMessage(
+        const messages = imported.map((message, index) => state.engine.createMessage(
             createId('legacy_message'),
             room.id,
             profile.id,
@@ -197,61 +331,161 @@
             new Date(Date.now() + index).toISOString(),
             'local'
         ));
-
         await state.repository.bootstrap({ profile, room, messages, outbox: [] });
         return state.repository.snapshot();
     }
 
-    async function hydrateLocalState() {
+    async function hydrateRepository({ seedWhenEmpty = false } = {}) {
         let snapshot = await state.repository.snapshot();
-        if (!snapshot.profile) {
-            snapshot = await createInitialSnapshot();
-        }
-
-        if (snapshot.rooms.length === 0) {
-            const createdAt = now();
-            const room = state.engine.createRoom(
-                createId('room'),
-                '',
-                snapshot.profile.id,
-                'public',
-                false,
-                false,
-                createdAt,
-                createdAt
-            );
-            await state.repository.saveRoom(room);
-            await state.repository.saveActiveRoom(room.id);
-            snapshot = await state.repository.snapshot();
-        }
+        if (!snapshot.profile && seedWhenEmpty) snapshot = await createLocalSeed();
 
         state.profile = snapshot.profile;
         state.rooms = snapshot.rooms;
         setMessages(snapshot.messages);
         state.activeRoomId = state.rooms.some((room) => room.id === snapshot.activeRoomId)
             ? snapshot.activeRoomId
-            : state.rooms[0].id;
+            : (state.rooms[0]?.id ?? null);
 
         if (state.activeRoomId !== snapshot.activeRoomId) {
             await state.repository.saveActiveRoom(state.activeRoomId);
         }
     }
 
+    async function upsertCloudProfile(remote) {
+        if (!remote) return null;
+        const existing = state.profile;
+        const id = state.auth.userId ?? existing?.id ?? createId('cloud_profile');
+        const createdAt = typeof remote.created_at === 'string' ? remote.created_at : existing?.createdAt ?? now();
+        const displayName = typeof remote.display_name === 'string'
+            ? remote.display_name
+            : existing?.displayName ?? localGuestName(id);
+        const canonical = state.engine.normalizeProfile(id, displayName, createdAt);
+        const profile = {
+            ...existing,
+            ...canonical,
+            uniqueId: typeof remote.unique_id === 'string' ? remote.unique_id : existing?.uniqueId ?? 'Local only',
+            accountKind: typeof remote.account_kind === 'string'
+                ? remote.account_kind
+                : (state.auth.isAnonymous ? 'guest' : 'registered'),
+            authKind: state.auth.isAnonymous ? 'guest' : 'registered',
+            messageColorKey: typeof remote.message_color_key === 'string'
+                ? remote.message_color_key
+                : existing?.messageColorKey ?? 'sky',
+            cloudCreatedAt: typeof remote.created_at === 'string' ? remote.created_at : existing?.cloudCreatedAt,
+            registeredAt: typeof remote.registered_at === 'string' ? remote.registered_at : existing?.registeredAt,
+            profileVisibility: remote.profile_visibility ?? existing?.profileVisibility ?? 'lookup',
+            showCreatedAt: Boolean(remote.show_created_at ?? existing?.showCreatedAt),
+            showAliases: Boolean(remote.show_aliases ?? existing?.showAliases)
+        };
+        await state.repository.saveProfile(profile);
+        state.profile = profile;
+        return profile;
+    }
+
+    function mapRemoteRoom(remote) {
+        if (!remote || typeof remote.id !== 'string') throw new Error('Cloud chat returned an invalid room.');
+        const existing = state.rooms.find((room) => room.remoteId === remote.id || room.id === remote.id) ?? null;
+        const accessMode = remote.access_mode === 'private' ? 'private' : 'public';
+        const createdAt = typeof remote.created_at === 'string' ? remote.created_at : existing?.createdAt ?? now();
+        const updatedAt = typeof remote.updated_at === 'string' ? remote.updated_at : createdAt;
+        const canonical = state.engine.createRoom(
+            remote.id,
+            typeof remote.name === 'string' ? remote.name : existing?.name ?? '',
+            state.profile?.id ?? state.auth.userId ?? 'cloud-room',
+            accessMode,
+            accessMode === 'private',
+            Boolean(remote.assistant_enabled),
+            createdAt,
+            updatedAt
+        );
+        return {
+            ...existing,
+            ...canonical,
+            remoteId: remote.id,
+            memberRole: typeof remote.member_role === 'string' ? remote.member_role : existing?.memberRole ?? 'member',
+            capabilities: remote.capabilities ?? existing?.capabilities ?? {},
+            assistantEnabled: Boolean(remote.assistant_enabled),
+            aiUserEnabled: Boolean(remote.ai_user_enabled),
+            allowAuthorColors: remote.allow_author_colors !== false,
+            settingsRevision: remote.settings_revision ?? existing?.settingsRevision ?? 1,
+            syncState: 'synced'
+        };
+    }
+
+    async function upsertRemoteRoom(remote) {
+        return persistRoom(mapRemoteRoom(remote));
+    }
+
+    function mapRemoteMessage(remote, localRoomId = null) {
+        if (!remote || typeof remote.id !== 'string') return null;
+        const roomId = localRoomId ?? state.rooms.find((room) => room.remoteId === remote.room_id)?.id;
+        if (!roomId) return null;
+        const existing = getMessages(roomId).find((message) => message.remoteId === remote.id
+            || (remote.client_message_id && message.clientMessageId === remote.client_message_id)) ?? null;
+        const createdAt = typeof remote.created_at === 'string' ? remote.created_at : existing?.clientCreatedAt ?? now();
+        const authorId = typeof remote.sender_unique_id === 'string'
+            ? remote.sender_unique_id
+            : existing?.authorId ?? 'unknown-user';
+        const canonical = state.engine.createMessage(
+            existing?.id ?? 'remote_message_' + remote.id,
+            roomId,
+            authorId,
+            typeof remote.author_display_name === 'string' ? remote.author_display_name : existing?.authorDisplayName ?? 'Unknown user',
+            typeof remote.body === 'string' ? remote.body : existing?.body ?? '',
+            createdAt,
+            'synced'
+        );
+        return {
+            ...existing,
+            ...canonical,
+            remoteId: remote.id,
+            clientMessageId: typeof remote.client_message_id === 'string'
+                ? remote.client_message_id
+                : existing?.clientMessageId,
+            serverCreatedAt: createdAt,
+            authorColorKey: typeof remote.author_color_key === 'string'
+                ? remote.author_color_key
+                : existing?.authorColorKey ?? 'sky',
+            messageKind: typeof remote.message_kind === 'string'
+                ? remote.message_kind
+                : existing?.messageKind ?? 'user',
+            aiUserId: typeof remote.ai_user_id === 'string' ? remote.ai_user_id : existing?.aiUserId,
+            syncState: 'synced'
+        };
+    }
+
+    async function upsertRemoteMessage(remote, localRoomId = null) {
+        const message = mapRemoteMessage(remote, localRoomId);
+        if (!message) return null;
+        return saveMessage(message);
+    }
+
     function renderProfile() {
-        if (document.activeElement !== dom.profileName) {
-            dom.profileName.value = state.profile.displayName;
+        const profile = state.profile;
+        const title = profile?.displayName ?? 'Local chat';
+        dom.profileHeading.textContent = title;
+        dom.profileAvatar.textContent = title.slice(0, 2).toUpperCase();
+        if (document.activeElement !== dom.profileName) dom.profileName.value = profile?.displayName ?? '';
+        if (document.activeElement !== dom.profileColor) dom.profileColor.value = profile?.messageColorKey ?? 'sky';
+
+        const uniqueId = profile?.uniqueId ?? (activeCloudIdentity() ? 'Preparing…' : 'Local only');
+        dom.copyUniqueIdButton.textContent = uniqueId;
+        dom.copyUniqueIdButton.disabled = !String(uniqueId).startsWith('U-');
+        dom.saveProfileButton.disabled = !profile;
+
+        if (isGuest()) {
+            dom.profileAccountState.textContent = 'Guest · save this chat with an account';
+        } else if (isRegistered()) {
+            dom.profileAccountState.textContent = 'Signed in';
+        } else {
+            dom.profileAccountState.textContent = 'Local-only session';
         }
-        if (document.activeElement !== dom.profileUsername) {
-            dom.profileUsername.value = state.profile.username ?? '';
-        }
-        dom.profileUsername.disabled = !state.cloudReady;
-        dom.profileUsername.placeholder = state.cloudReady ? 'guest-name or your custom name' : 'Available after cloud connection';
-        dom.profileId.textContent = state.profile.remotePublicId
-            ? `Public ID: ${state.profile.remotePublicId}`
-            : shortId(state.profile.id);
-        dom.profileCreated.textContent = state.profile.cloudCreatedAt
-            ? `Account created ${formatDate(state.profile.cloudCreatedAt)}`
-            : `Created locally ${formatDate(state.profile.createdAt)}`;
+
+        const created = profile?.cloudCreatedAt ?? profile?.createdAt;
+        const registered = profile?.registeredAt;
+        dom.profileCreated.textContent = registered
+            ? 'Sign-in added ' + formatDate(registered, true)
+            : (created ? 'Identity created ' + formatDate(created, true) : '');
     }
 
     function renderRoomList() {
@@ -265,46 +499,59 @@
             const name = document.createElement('span');
             name.className = 'room-list-name';
             name.textContent = room.name;
-
             const meta = document.createElement('span');
             meta.className = 'room-list-meta';
-            meta.textContent = `${accessLabel(room)} · ${getMessages(room.id).length} message${getMessages(room.id).length === 1 ? '' : 's'} · ${roomLocationLabel(room)}`;
-
+            const role = room.memberRole ? ' · ' + room.memberRole : '';
+            meta.textContent = accessLabel(room) + ' · ' + getMessages(room.id).length + ' messages' + role;
             button.append(name, meta);
-            button.addEventListener('click', () => selectRoom(room.id));
+            button.addEventListener('click', () => void selectRoom(room.id));
             dom.roomList.appendChild(button);
         }
+        dom.emptyRoomList.hidden = state.rooms.length !== 0;
     }
 
-    function renderRoom() {
+    function renderRoomHeader() {
         const room = getActiveRoom();
-        if (!room) return;
-
-        dom.roomTitle.textContent = room.name;
-        dom.roomAccessBadge.textContent = accessLabel(room);
-        dom.roomAiBadge.textContent = room.aiEnabled
-            ? (hasRemoteRoom(room) ? 'AI setting saved · AI is off for now' : 'AI can be enabled after cloud setup')
-            : 'No room AI';
-        dom.roomId.textContent = room.remotePublicId ? `Room ID: ${room.remotePublicId}` : shortId(room.id);
-        const canEditRoom = !hasRemoteRoom(room) || room.memberRole === 'owner';
-        dom.editRoomButton.disabled = !canEditRoom;
-        dom.editRoomButton.title = canEditRoom
-            ? 'Change this room’s settings'
-            : 'Only the room owner can change these settings';
+        const hasRoom = Boolean(room);
+        dom.roomTitle.textContent = room?.name ?? 'Choose a room';
+        dom.roomKicker.textContent = remoteRoom(room) ? 'CLOUD CONVERSATION' : 'LOCAL CONVERSATION';
+        dom.roomAccessBadge.hidden = !hasRoom;
+        dom.roomAccessBadge.textContent = hasRoom ? accessLabel(room) : '';
+        const aiOn = Boolean(room?.assistantEnabled || room?.aiUserEnabled);
+        dom.roomAiBadge.hidden = !aiOn;
+        dom.roomAiBadge.textContent = room?.assistantEnabled ? 'AI assistant enabled' : 'AI user available';
+        dom.roomSubtitle.textContent = room
+            ? (remoteRoom(room)
+                ? 'Share the room name. Private rooms also require their password.'
+                : 'This room is stored only in this browser until you use cloud chat.')
+            : 'Discover a public room or join one by its name.';
+        dom.editRoomButton.disabled = !hasRoom;
+        dom.editRoomButton.textContent = hasRoom && !canEditRoom(room) ? 'View settings' : 'Room settings';
+        dom.editRoomButton.title = hasRoom && !canEditRoom(room)
+            ? 'View room settings and roles'
+            : 'Open room settings';
+        dom.membersButton.disabled = !hasRoom;
+        dom.leaveRoomButton.hidden = !remoteRoom(room);
     }
 
     function renderMessages() {
         const room = getActiveRoom();
         dom.chatBox.replaceChildren();
-        if (!room) return;
-
-        const messages = getMessages(room.id);
-        if (messages.length === 0) {
+        if (!room) {
             const empty = document.createElement('p');
             empty.className = 'empty-state';
-            empty.textContent = hasRemoteRoom(room)
-                ? 'No cloud messages yet. Send the first one when the room is connected.'
-                : 'No messages yet. This room is saved only in this browser for now.';
+            empty.textContent = 'You do not have an active room yet. Discover a public room, join one by name, or create an account to host one.';
+            dom.chatBox.appendChild(empty);
+            return;
+        }
+
+        const messages = getMessages(room.id);
+        if (!messages.length) {
+            const empty = document.createElement('p');
+            empty.className = 'empty-state';
+            empty.textContent = remoteRoom(room)
+                ? 'No messages yet. Start the conversation.'
+                : 'No messages yet. This conversation stays in this browser.';
             dom.chatBox.appendChild(empty);
             return;
         }
@@ -312,383 +559,587 @@
         for (const message of messages) {
             const item = document.createElement('article');
             item.className = 'message';
+            item.dataset.color = room.allowAuthorColors ? (message.authorColorKey ?? 'sky') : 'slate';
+            if (message.authorId === state.profile?.uniqueId || message.authorId === state.profile?.id) {
+                item.classList.add('is-self');
+            }
+
+            const head = document.createElement('div');
+            head.className = 'message-head';
+            const author = document.createElement('span');
+            author.className = 'message-author';
+            author.textContent = message.authorDisplayName;
+            const unique = document.createElement('span');
+            unique.className = 'message-unique';
+            unique.textContent = String(message.authorId).startsWith('U-') ? message.authorId : '';
+            head.append(author, unique);
 
             const body = document.createElement('p');
-            body.textContent = state.engine.formatMessage(message.authorDisplayName, message.body);
-
+            body.className = 'message-body';
+            body.textContent = message.body;
             const metadata = document.createElement('p');
             metadata.className = 'message-meta';
-            metadata.textContent = `${formatDate(message.clientCreatedAt)} · ${deliveryLabel(message.syncState)}`;
-
-            item.append(body, metadata);
+            metadata.textContent = formatDate(message.clientCreatedAt) + ' · ' + deliveryLabel(message);
+            item.append(head, body, metadata);
             dom.chatBox.appendChild(item);
         }
         dom.chatBox.scrollTop = dom.chatBox.scrollHeight;
     }
 
+    function renderContextInfo() {
+        const room = getActiveRoom();
+        dom.contextRoomName.textContent = room?.name ?? 'No room selected';
+        dom.contextAccess.textContent = room ? accessLabel(room) : '—';
+        dom.contextColors.textContent = room ? (room.allowAuthorColors ? 'Allowed' : 'Host disabled') : '—';
+        dom.contextAi.textContent = room
+            ? (room.assistantEnabled ? 'Assistant enabled' : (room.aiUserEnabled ? 'AI user configured' : 'Off'))
+            : '—';
+        dom.assistantState.textContent = room?.assistantEnabled
+            ? 'This room allows its assistant feature, but no model provider is connected yet. It cannot read messages.'
+            : 'No AI provider is connected yet. It cannot read this room.';
+    }
+
+    function memberRow(member, room, inSettings = false) {
+        const row = document.createElement('div');
+        row.className = 'member-row';
+        const identity = document.createElement('div');
+        identity.className = 'member-identity';
+        const name = document.createElement('span');
+        name.className = 'member-name';
+        name.textContent = member.display_name ?? 'Unknown member';
+        const id = document.createElement('span');
+        id.className = 'member-id';
+        id.textContent = member.unique_id ?? '';
+        identity.append(name, id);
+        row.appendChild(identity);
+
+        const actions = document.createElement('div');
+        actions.className = 'row-actions';
+        const role = document.createElement('span');
+        role.className = 'role-chip ' + String(member.role ?? 'member');
+        role.textContent = member.role ?? 'member';
+        actions.appendChild(role);
+
+        const isSelf = Boolean(member.is_current_user);
+        if (inSettings && !isSelf && canManageRoles(room) && member.role !== 'host') {
+            const promote = document.createElement('button');
+            promote.type = 'button';
+            promote.className = 'row-button';
+            promote.textContent = member.role === 'moderator' ? 'Make member' : 'Make mod';
+            promote.addEventListener('click', () => void changeMemberRole(member, member.role === 'moderator' ? 'member' : 'moderator'));
+            actions.appendChild(promote);
+
+            const transfer = document.createElement('button');
+            transfer.type = 'button';
+            transfer.className = 'row-button';
+            transfer.textContent = 'Transfer host';
+            transfer.addEventListener('click', () => void transferHost(member));
+            actions.appendChild(transfer);
+        }
+        if (inSettings && !isSelf && member.role !== 'host' && canModerate(room)) {
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.className = 'row-button';
+            remove.textContent = 'Remove';
+            remove.addEventListener('click', () => void removeMember(member));
+            actions.appendChild(remove);
+            const ban = document.createElement('button');
+            ban.type = 'button';
+            ban.className = 'row-button danger';
+            ban.textContent = 'Ban';
+            ban.addEventListener('click', () => void banMember(member));
+            actions.appendChild(ban);
+        }
+        row.appendChild(actions);
+        return row;
+    }
+
+    function renderMembers() {
+        dom.contextMemberList.replaceChildren();
+        dom.roomSettingsMemberList.replaceChildren();
+        const room = getActiveRoom();
+        if (!room) return;
+        if (!state.members.length) {
+            const note = document.createElement('p');
+            note.className = 'form-help';
+            note.textContent = 'Open People to load room members.';
+            dom.contextMemberList.appendChild(note);
+            return;
+        }
+        for (const member of state.members) {
+            dom.contextMemberList.appendChild(memberRow(member, room, false));
+            dom.roomSettingsMemberList.appendChild(memberRow(member, room, true));
+        }
+    }
+
+    function renderAiUsers() {
+        dom.roomAiUserList.replaceChildren();
+        const room = getActiveRoom();
+        if (!state.aiUsers.length) {
+            const note = document.createElement('p');
+            note.className = 'form-help';
+            note.textContent = 'No AI chat participants have been added.';
+            dom.roomAiUserList.appendChild(note);
+        } else {
+            for (const aiUser of state.aiUsers) {
+                const row = document.createElement('div');
+                row.className = 'ai-user-row';
+                const name = document.createElement('span');
+                name.textContent = aiUser.display_name + (aiUser.enabled ? '' : ' · disabled');
+                row.appendChild(name);
+                const actions = document.createElement('div');
+                actions.className = 'row-actions';
+                if (canManageAi(room)) {
+                    const toggle = document.createElement('button');
+                    toggle.type = 'button';
+                    toggle.className = 'row-button';
+                    toggle.textContent = aiUser.enabled ? 'Disable' : 'Enable';
+                    toggle.addEventListener('click', () => void toggleAiUser(aiUser, !aiUser.enabled));
+                    actions.appendChild(toggle);
+                    const remove = document.createElement('button');
+                    remove.type = 'button';
+                    remove.className = 'row-button danger';
+                    remove.textContent = 'Remove';
+                    remove.addEventListener('click', () => void removeAiUser(aiUser));
+                    actions.appendChild(remove);
+                }
+                row.appendChild(actions);
+                dom.roomAiUserList.appendChild(row);
+            }
+        }
+        const editable = canManageAi(room);
+        dom.newAiUserName.disabled = !editable;
+        dom.addAiUserButton.disabled = !editable;
+    }
+
+    function renderConnection() {
+        if (state.cloudReady) {
+            dom.connectionLabel.textContent = isGuest() ? 'Guest connected' : 'Cloud connected';
+        } else if (cloudConfigured()) {
+            dom.connectionLabel.textContent = state.auth.userId ? 'Cloud reconnecting' : 'Local storage ready';
+        } else {
+            dom.connectionLabel.textContent = 'Local storage ready';
+        }
+    }
+
     function render() {
         renderProfile();
-        dom.joinRoomButton.disabled = !state.cloudReady;
-        dom.joinRoomButton.title = state.cloudReady
-            ? 'Join a cloud chat room by its room ID'
-            : 'Join rooms becomes available after cloud chat connects';
         renderRoomList();
-        renderRoom();
+        renderRoomHeader();
         renderMessages();
+        renderContextInfo();
+        renderMembers();
+        renderAiUsers();
+        renderConnection();
+
+        const room = getActiveRoom();
+        const canSend = Boolean(room && (!remoteRoom(room) || activeCloudIdentity()));
+        dom.messageInput.disabled = !canSend;
+        dom.sendButton.disabled = !canSend;
+        const localCreateAvailable = !cloudConfigured() || !state.cloudReady;
+        const canCreate = localCreateAvailable || isRegistered();
+        dom.joinRoomButton.disabled = !state.cloudReady;
+        dom.browseRoomsButton.disabled = !state.cloudReady;
+        dom.createRoomButton.disabled = !canCreate;
+        dom.mobileBrowseButton.disabled = !state.cloudReady;
+        dom.mobileCreateButton.disabled = !canCreate;
+        dom.createRoomButton.title = localCreateAvailable
+            ? 'Create a local room in this browser'
+            : (isRegistered() ? 'Create a shared room' : 'Create an account before hosting a shared room');
+        dom.mobileCreateButton.title = dom.createRoomButton.title;
+        dom.metricsButton.hidden = !state.isSiteAdmin;
+        dom.metricsButton.disabled = !state.isSiteAdmin;
     }
 
-    function replaceRoomInState(room) {
-        state.rooms = [
-            ...state.rooms.filter((candidate) => candidate.id !== room.id),
-            room
-        ].sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
-    }
-
-    function replaceMessageInState(message) {
-        const messages = getMessages(message.roomId);
-        const index = messages.findIndex((candidate) => candidate.id === message.id
-            || (message.remoteId && candidate.remoteId === message.remoteId)
-            || (message.clientMessageId && candidate.clientMessageId === message.clientMessageId));
-
-        if (index >= 0) {
-            messages[index] = message;
-        } else {
-            messages.push(message);
+    function setContext(context) {
+        state.context = context;
+        for (const tab of dom.contextTabs) {
+            const active = tab.dataset.context === context;
+            tab.classList.toggle('is-active', active);
+            tab.setAttribute('aria-selected', String(active));
         }
-        messages.sort((left, right) => left.clientCreatedAt.localeCompare(right.clientCreatedAt));
-        state.messagesByRoom.set(message.roomId, messages);
-    }
-
-    async function saveRoomLocally(room) {
-        await state.repository.saveRoom(room);
-        replaceRoomInState(room);
-        return room;
-    }
-
-    async function saveMessageLocally(message) {
-        await state.repository.saveMessage(message);
-        replaceMessageInState(message);
-        return message;
-    }
-
-    function mapRemoteRoom(remote, preferredRoom = null) {
-        if (!remote || typeof remote.id !== 'string') {
-            throw new Error('Cloud chat returned an invalid room.');
+        for (const pane of dom.contextPanes) {
+            pane.hidden = pane.id !== 'context-' + context;
         }
-
-        const existing = preferredRoom ?? state.rooms.find((room) => room.remoteId === remote.id) ?? null;
-        const localId = existing?.id ?? `remote_room_${remote.id}`;
-        const accessMode = ['public', 'unlisted', 'password', 'invite_only'].includes(remote.access_mode)
-            ? remote.access_mode
-            : 'public';
-        const createdAt = typeof remote.created_at === 'string' ? remote.created_at : existing?.createdAt ?? now();
-        const updatedAt = typeof remote.updated_at === 'string' ? remote.updated_at : createdAt;
-        const ownerId = existing?.ownerId ?? state.profile?.remotePublicId ?? state.profile?.id ?? 'cloud-room-owner';
-        const canonical = state.engine.createRoom(
-            localId,
-            typeof remote.name === 'string' ? remote.name : existing?.name ?? '',
-            ownerId,
-            accessMode,
-            accessMode === 'password',
-            remote.ai_mode !== 'off',
-            createdAt,
-            updatedAt
-        );
-
-        return {
-            ...existing,
-            ...canonical,
-            remoteId: remote.id,
-            remotePublicId: typeof remote.public_id === 'string' ? remote.public_id : existing?.remotePublicId,
-            memberRole: typeof remote.member_role === 'string' ? remote.member_role : existing?.memberRole ?? 'member',
-            cloudRequestId: existing?.cloudRequestId,
-            cloudRequestedName: existing?.cloudRequestedName,
-            syncState: 'synced'
-        };
+        if (context === 'members') void loadRoomDetails();
     }
 
-    async function upsertRemoteRoom(remote, preferredRoom = null) {
-        const room = mapRemoteRoom(remote, preferredRoom);
-        return saveRoomLocally(room);
+    function openMobileContext(context = 'info') {
+        if (!window.matchMedia('(max-width: 1190px)').matches) {
+            setContext(context);
+            return;
+        }
+        setContext(context);
+        dom.contextRail.classList.add('is-mobile-open');
+        dom.mobileContextCloseButton.focus();
     }
 
-    function mapRemoteMessage(remote, localRoomId = null) {
-        if (!remote || typeof remote.id !== 'string') return null;
-
-        const roomId = localRoomId ?? state.rooms.find((room) => room.remoteId === remote.room_id)?.id;
-        if (!roomId) return null;
-
-        const existing = getMessages(roomId).find((message) => message.remoteId === remote.id
-            || (typeof remote.client_message_id === 'string' && message.clientMessageId === remote.client_message_id)) ?? null;
-        const createdAt = typeof remote.created_at === 'string' ? remote.created_at : existing?.clientCreatedAt ?? now();
-        const canonical = state.engine.createMessage(
-            existing?.id ?? `remote_message_${remote.id}`,
-            roomId,
-            typeof remote.sender_public_id === 'string' ? remote.sender_public_id : existing?.authorId ?? 'unknown-user',
-            typeof remote.author_display_name === 'string' ? remote.author_display_name : existing?.authorDisplayName ?? 'Unknown user',
-            typeof remote.body === 'string' ? remote.body : existing?.body ?? '',
-            createdAt,
-            'synced'
-        );
-
-        return {
-            ...existing,
-            ...canonical,
-            remoteId: remote.id,
-            clientMessageId: typeof remote.client_message_id === 'string'
-                ? remote.client_message_id
-                : existing?.clientMessageId,
-            serverCreatedAt: createdAt,
-            syncState: 'synced'
-        };
+    function closeMobileContext() {
+        dom.contextRail.classList.remove('is-mobile-open');
     }
 
-    async function upsertRemoteMessage(remote, localRoomId = null) {
-        const message = mapRemoteMessage(remote, localRoomId);
-        if (!message) return null;
-        return saveMessageLocally(message);
+    function stopPresenceTimer() {
+        if (state.presenceTimer) window.clearInterval(state.presenceTimer);
+        state.presenceTimer = null;
     }
 
-    async function upsertCloudProfile(remote) {
-        if (!remote || !state.profile) return state.profile;
-
-        const canonical = state.engine.normalizeProfile(
-            state.profile.id,
-            typeof remote.display_name === 'string' ? remote.display_name : state.profile.displayName,
-            state.profile.createdAt
-        );
-        const profile = {
-            ...state.profile,
-            ...canonical,
-            authKind: 'cloud_guest',
-            remotePublicId: typeof remote.public_id === 'string' ? remote.public_id : state.profile.remotePublicId,
-            username: typeof remote.username === 'string' ? remote.username : state.profile.username,
-            cloudCreatedAt: typeof remote.created_at === 'string' ? remote.created_at : state.profile.cloudCreatedAt
-        };
-
-        await state.repository.saveProfile(profile);
-        state.profile = profile;
-        return profile;
-    }
-
-    async function setRoomSyncState(room, syncState) {
-        return saveRoomLocally({ ...room, syncState });
-    }
-
-    async function setMessageSyncState(message, syncState) {
-        return saveMessageLocally({ ...message, syncState });
-    }
-
-    function roomCreatePayload(room, password = '') {
-        return {
-            clientRequestId: room.cloudRequestId,
-            name: room.cloudRequestedName ?? room.name,
-            accessMode: room.accessMode,
-            aiMode: room.aiEnabled ? 'on_demand' : 'off',
-            ...(password ? { password } : {})
-        };
-    }
-
-    async function syncRoomCreate(room, outboxItem = null) {
-        if (!state.cloudReady || !room?.cloudRequestId || room.remoteId) return room;
-
-        const result = await state.cloud.createRoom(roomCreatePayload(room));
-        const syncedRoom = await upsertRemoteRoom(result.room, room);
-        if (outboxItem) await state.repository.removeOutboxItem(outboxItem.id);
-        return syncedRoom;
-    }
-
-    async function syncQueuedMessage(message, outboxItem = null) {
-        const room = state.rooms.find((candidate) => candidate.id === message.roomId);
-        if (!state.cloudReady || !room?.remoteId || !message.clientMessageId) return message;
-
-        const result = await state.cloud.sendMessage({
-            roomId: room.remoteId,
-            clientMessageId: message.clientMessageId,
-            body: message.body
-        });
-        const syncedMessage = await upsertRemoteMessage(result.message, room.id);
-        if (outboxItem) await state.repository.removeOutboxItem(outboxItem.id);
-        return syncedMessage;
-    }
-
-    async function flushCloudOutbox() {
+    function startPresenceTimer() {
+        stopPresenceTimer();
         if (!state.cloudReady) return;
-
-        const snapshot = await state.repository.snapshot();
-        const queued = [...snapshot.outbox].sort((left, right) => left.createdAt.localeCompare(right.createdAt));
-
-        for (const item of queued) {
-            if (item.operationType === 'room.create') {
-                const room = state.rooms.find((candidate) => candidate.id === item.entityId);
-                if (!room || room.remoteId) {
-                    await state.repository.removeOutboxItem(item.id);
-                    continue;
-                }
-
-                try {
-                    await syncRoomCreate(room, item);
-                } catch (error) {
-                    if (isPermanentCloudFailure(error)) {
-                        await setRoomSyncState(room, 'failed');
-                        await state.repository.removeOutboxItem(item.id);
-                    }
-                }
-            }
-
-            if (item.operationType === 'message.send') {
-                const message = getMessages(item.roomId).find((candidate) => candidate.id === item.entityId);
-                if (!message?.clientMessageId) continue;
-
-                try {
-                    await syncQueuedMessage(message, item);
-                } catch (error) {
-                    if (isPermanentCloudFailure(error)) {
-                        await setMessageSyncState(message, 'failed');
-                        await state.repository.removeOutboxItem(item.id);
-                    }
-                }
-            }
-        }
+        const ping = () => state.cloud.heartbeat().catch(() => {});
+        void ping();
+        state.presenceTimer = window.setInterval(ping, 60_000);
     }
 
-    async function stopCloudSubscription() {
-        if (!state.cloud || !state.cloudSubscriptionRoomId) return;
-        await state.cloud.unsubscribe();
+    function queueAuthReconciliation(snapshot) {
+        state.authReconcilePromise = state.authReconcilePromise
+            .catch(() => {})
+            .then(() => reconcileAuth(snapshot));
+        return state.authReconcilePromise;
+    }
+
+    async function reconcileAuth(nextAuth) {
+        const epoch = ++state.authEpoch;
+        await state.cloud.unsubscribe().catch(() => {});
         state.cloudSubscriptionRoomId = null;
-    }
+        state.isSiteAdmin = false;
+        state.auth = {
+            userId: nextAuth?.userId ?? null,
+            isAnonymous: nextAuth?.isAnonymous !== false,
+            email: nextAuth?.email ?? null,
+            ready: true
+        };
+        state.cloudReady = Boolean(state.auth.userId);
+        stopPresenceTimer();
 
-    async function loadCloudRoom(room, announce = true) {
-        if (!state.cloudReady || !room?.remoteId) return;
-
-        const selectedRoomId = room.id;
-        const result = await state.cloud.listMessages(room.remoteId);
-        for (const remoteMessage of result.messages ?? []) {
-            await upsertRemoteMessage(remoteMessage, selectedRoomId);
+        const scope = state.auth.userId ?? 'offline';
+        if (state.repositoryScope !== scope) {
+            state.rooms = [];
+            state.messagesByRoom = new Map();
+            state.members = [];
+            state.aiUsers = [];
+            state.activeRoomId = null;
+            await state.repository.open(scope, {
+                claimLegacy: !state.auth.userId || state.auth.isAnonymous
+            });
+            if (epoch !== state.authEpoch) return;
+            state.repositoryScope = scope;
+            await hydrateRepository({ seedWhenEmpty: !state.auth.userId });
+            if (epoch !== state.authEpoch) return;
         }
 
-        if (state.activeRoomId !== selectedRoomId) return;
+        if (!state.auth.userId) {
+            render();
+            setStatus('You are signed out. Local storage remains available; choose Continue as guest to reconnect.', false);
+            return;
+        }
 
-        await state.cloud.subscribeToRoom(room.remoteId, (remoteMessage) => {
-            void upsertRemoteMessage(remoteMessage, selectedRoomId)
+        try {
+            const bootstrap = await state.cloud.bootstrap();
+            if (epoch !== state.authEpoch) return;
+            state.isSiteAdmin = Boolean(bootstrap.site_admin);
+            await upsertCloudProfile(bootstrap.profile);
+            const remoteIds = new Set();
+            for (const remote of bootstrap.rooms ?? []) {
+                remoteIds.add(remote.id);
+                await upsertRemoteRoom(remote);
+            }
+            if (epoch !== state.authEpoch) return;
+
+            const removedRemote = state.rooms.filter((room) => remoteRoom(room) && !remoteIds.has(room.remoteId));
+            for (const room of removedRemote) {
+                state.rooms = state.rooms.filter((candidate) => candidate.id !== room.id);
+                await state.repository.removeRoom(room.id);
+            }
+            if (!state.activeRoomId || !state.rooms.some((room) => room.id === state.activeRoomId)) {
+                state.activeRoomId = state.rooms[0]?.id ?? null;
+                await state.repository.saveActiveRoom(state.activeRoomId);
+            }
+
+            state.cloudReady = true;
+            render();
+            startPresenceTimer();
+            await flushOutbox(epoch);
+            const room = getActiveRoom();
+            if (room && remoteRoom(room)) await loadCloudRoom(room, false, epoch);
+            if (epoch !== state.authEpoch) return;
+            render();
+            setStatus(isGuest()
+                ? 'You are connected as a guest. You can browse and join rooms; create an account to host or use friends.'
+                : 'Cloud chat is connected. Your rooms and messages stay synchronized.');
+        } catch (error) {
+            if (epoch !== state.authEpoch) return;
+            state.cloudReady = false;
+            await hydrateRepository({ seedWhenEmpty: true });
+            render();
+            setStatus('Cloud chat is not ready yet. Your local data stays in this browser. (' + messageForError(error) + ')', true);
+        }
+    }
+
+    async function loadCloudRoom(room, announce = true, expectedEpoch = state.authEpoch) {
+        if (!remoteRoom(room) || !state.cloudReady) return;
+        const result = await state.cloud.listMessages(room.remoteId);
+        if (expectedEpoch !== state.authEpoch) return;
+        for (const remoteMessage of result.messages ?? []) {
+            await upsertRemoteMessage(remoteMessage, room.id);
+        }
+        if (expectedEpoch !== state.authEpoch || state.activeRoomId !== room.id) return;
+        await state.cloud.subscribeToRoom(room.remoteId, (event) => {
+            void upsertRemoteMessage(event, room.id)
                 .then(() => {
-                    if (state.activeRoomId === selectedRoomId) {
+                    if (state.activeRoomId === room.id) {
                         renderRoomList();
                         renderMessages();
                     }
                 })
-                .catch((error) => setStatus(`Could not receive a cloud message: ${messageForError(error)}`, true));
+                .catch((error) => setStatus('Could not receive a cloud message: ' + messageForError(error), true));
         });
-        state.cloudSubscriptionRoomId = selectedRoomId;
-        renderRoomList();
-        renderMessages();
-        if (announce) setStatus('Cloud room connected. New messages update automatically.');
+        state.cloudSubscriptionRoomId = room.id;
+        if (announce) setStatus('Room loaded. New messages update automatically.');
     }
 
-    function cloudUnavailableMessage(error) {
-        const detail = messageForError(error);
-        if (/anonymous/i.test(detail)) {
-            return 'Cloud guest accounts are not enabled yet. Your local chat is still available.';
-        }
-        if (/network|fetch|offline/i.test(detail)) {
-            return 'Cloud chat is offline. Your local chat is still available.';
-        }
-        return `Cloud chat is not ready yet. Your local chat is still available. (${detail})`;
-    }
-
-    async function connectCloud({ quiet = false } = {}) {
-        if (!cloudIsConfigured()) return false;
-        if (state.cloudReady) return true;
-        if (state.cloudConnectPromise) return state.cloudConnectPromise;
-
-        const connection = (async () => {
-            state.cloud ??= new window.CloudChatAdapter(window.ChatCloudConfig);
-            try {
-                const bootstrap = await state.cloud.connect();
-                await upsertCloudProfile(bootstrap.profile);
-                for (const remoteRoom of bootstrap.rooms ?? []) {
-                    await upsertRemoteRoom(remoteRoom);
-                }
-
-                state.cloudReady = true;
-                render();
-                const activeRoom = getActiveRoom();
-                if (activeRoom?.remoteId) await loadCloudRoom(activeRoom, false);
-                await flushCloudOutbox();
-                if (!quiet) setStatus('Cloud chat connected. New cloud rooms and messages will synchronize automatically.');
-                return true;
-            } catch (error) {
-                state.cloudReady = false;
-                try {
-                    await stopCloudSubscription();
-                } catch {
-                    state.cloudSubscriptionRoomId = null;
-                }
-                renderProfile();
-                if (!quiet) setStatus(cloudUnavailableMessage(error), true);
-                return false;
+    async function flushOutbox(expectedEpoch = state.authEpoch) {
+        if (!state.cloudReady) return;
+        const snapshot = await state.repository.snapshot();
+        for (const item of snapshot.outbox) {
+            if (expectedEpoch !== state.authEpoch) return;
+            if (item.operationType !== 'message.send') continue;
+            const messages = getMessages(item.roomId);
+            const message = messages.find((candidate) => candidate.id === item.entityId);
+            const room = state.rooms.find((candidate) => candidate.id === item.roomId);
+            if (!message || !room || !remoteRoom(room)) {
+                await state.repository.removeOutboxItem(item.id);
+                continue;
             }
-        })();
-
-        state.cloudConnectPromise = connection;
-        try {
-            return await connection;
-        } finally {
-            state.cloudConnectPromise = null;
+            try {
+                const result = await state.cloud.sendMessage({
+                    roomId: room.remoteId,
+                    clientMessageId: message.clientMessageId,
+                    body: message.body
+                });
+                await upsertRemoteMessage(result.message, room.id);
+                await state.repository.removeOutboxItem(item.id);
+            } catch (error) {
+                if (Number(error?.status) >= 400 && Number(error?.status) < 500) {
+                    await saveMessage({ ...message, syncState: 'failed' });
+                    await state.repository.removeOutboxItem(item.id);
+                }
+            }
         }
     }
 
     async function selectRoom(roomId) {
         if (roomId === state.activeRoomId || !state.rooms.some((room) => room.id === roomId)) return;
-
         state.activeRoomId = roomId;
-        try {
-            await state.repository.saveActiveRoom(roomId);
-            render();
-            const room = getActiveRoom();
-            if (room?.remoteId && state.cloudReady) {
-                setStatus('Loading cloud messages…');
+        await state.repository.saveActiveRoom(roomId);
+        state.members = [];
+        state.aiUsers = [];
+        render();
+        const room = getActiveRoom();
+        if (remoteRoom(room) && state.cloudReady) {
+            setStatus('Loading room messages…');
+            try {
                 await loadCloudRoom(room);
-            } else {
-                await stopCloudSubscription();
-                setStatus(room?.syncState === 'pending'
-                    ? 'Room switched. This room will be created online when cloud chat reconnects.'
-                    : 'Room switched. This room is stored locally.');
+                await loadRoomDetails();
+                render();
+            } catch (error) {
+                setStatus('Could not load this room: ' + messageForError(error), true);
             }
-        } catch (error) {
-            setStatus(`Could not save the selected room: ${messageForError(error)}`, true);
+        } else {
+            await state.cloud?.unsubscribe().catch(() => {});
+            state.cloudSubscriptionRoomId = null;
+            setStatus('This room is stored locally in this browser.');
         }
     }
 
     function setPasswordVisibility() {
-        dom.passwordFields.hidden = dom.roomAccess.value !== 'password';
-    }
-
-    function clearRoomFormError() {
-        dom.roomFormError.textContent = '';
-    }
-
-    function openRoomDialog(mode) {
-        const room = mode === 'edit' ? getActiveRoom() : null;
-        dom.roomFormMode.value = mode;
-        dom.roomDialogTitle.textContent = room ? 'Edit room settings' : 'Create a chat room';
-        dom.saveRoomButton.textContent = room ? 'Save changes' : 'Create room';
-        dom.roomName.value = room?.name ?? '';
-        dom.roomAccess.value = room?.accessMode ?? 'public';
-        dom.roomPassword.value = '';
-        dom.roomAiEnabled.checked = room?.aiEnabled ?? false;
-        clearRoomFormError();
-        setPasswordVisibility();
-        dom.roomDialog.showModal();
-        dom.roomName.focus();
+        dom.passwordFields.hidden = dom.roomAccess.value !== 'private';
     }
 
     function closeRoomDialog() {
         if (dom.roomDialog.open) dom.roomDialog.close();
     }
 
-    function clearJoinRoomFormError() {
-        dom.joinRoomFormError.textContent = '';
+    function resetRoomDialogError() {
+        dom.roomFormError.textContent = '';
+    }
+
+    async function loadRoomDetails() {
+        const room = getActiveRoom();
+        if (!room || !remoteRoom(room) || !state.cloudReady) return;
+        try {
+            const [membersResult, aiResult] = await Promise.all([
+                state.cloud.listRoomMembers(room.remoteId),
+                state.cloud.listAiUsers(room.remoteId)
+            ]);
+            if (getActiveRoom()?.id !== room.id) return;
+            state.members = membersResult.members ?? [];
+            state.aiUsers = aiResult.ai_users ?? [];
+            renderMembers();
+            renderAiUsers();
+        } catch (error) {
+            setStatus('Could not load room details: ' + messageForError(error), true);
+        }
+    }
+
+    async function openRoomDialog(mode) {
+        const room = mode === 'edit' ? getActiveRoom() : null;
+        if (mode === 'create' && state.cloudReady && !isRegistered()) {
+            openAccountDialog();
+            setStatus('Create an account before hosting a shared room.', true);
+            return;
+        }
+        if (mode === 'edit' && !room) return;
+
+        dom.roomFormMode.value = mode;
+        dom.roomDialogTitle.textContent = mode === 'create' ? 'Create a chat room' : 'Room settings';
+        dom.saveRoomButton.textContent = mode === 'create' ? 'Create room' : 'Save changes';
+        dom.roomName.value = room?.name ?? '';
+        dom.roomNameOptional.hidden = mode !== 'create';
+        dom.roomAccess.value = room?.accessMode === 'private' ? 'private' : 'public';
+        dom.roomPassword.value = '';
+        dom.roomAiEnabled.checked = room?.assistantEnabled ?? false;
+        dom.roomColorsEnabled.checked = room?.allowAuthorColors ?? true;
+        dom.newAiUserName.value = '';
+        state.aiUsers = [];
+        state.members = [];
+
+        const editable = mode === 'create' || canEditRoom(room);
+        dom.roomSettingsFields.disabled = !editable;
+        dom.saveRoomButton.disabled = !editable;
+        dom.addAiUserButton.disabled = !editable;
+        dom.newAiUserName.disabled = !editable;
+        dom.roomDangerZone.hidden = !(mode === 'edit' && canDeleteRoom(room));
+        dom.roomPermissionNote.hidden = editable;
+        if (!editable) {
+            dom.roomPermissionNote.textContent = roomCapabilities(room).management_requires_account
+                ? 'This room was created under a guest identity. Upgrade that same identity to manage it without losing its history.'
+                : 'You can view these settings, but only the host or a moderator can change them.';
+        }
+        resetRoomDialogError();
+        setPasswordVisibility();
+        renderMembers();
+        renderAiUsers();
+        dom.roomDialog.showModal();
+        if (mode === 'create') dom.roomName.focus();
+        if (mode === 'edit') await loadRoomDetails();
+    }
+
+    async function saveRoom(event) {
+        event?.preventDefault?.();
+        resetRoomDialogError();
+        const mode = dom.roomFormMode.value;
+        const room = mode === 'edit' ? getActiveRoom() : null;
+        const accessMode = dom.roomAccess.value;
+        const password = dom.roomPassword.value;
+        const error = passwordError(password);
+        if (error) {
+            dom.roomFormError.textContent = error;
+            return;
+        }
+        if (accessMode === 'private' && mode === 'create' && state.cloudReady && !password) {
+            dom.roomFormError.textContent = 'Private rooms need a password.';
+            return;
+        }
+        if (mode === 'edit' && !canEditRoom(room)) {
+            dom.roomFormError.textContent = 'You do not have permission to change these settings.';
+            return;
+        }
+
+        dom.saveRoomButton.disabled = true;
+        try {
+            if (mode === 'create') {
+                if (!state.cloudReady) {
+                    const timestamp = now();
+                    const local = state.engine.createRoom(
+                        createId('local_room'),
+                        dom.roomName.value.trim(),
+                        state.profile?.id ?? createId('local_owner'),
+                        accessMode,
+                        accessMode === 'private',
+                        dom.roomAiEnabled.checked,
+                        timestamp,
+                        timestamp
+                    );
+                    const saved = await persistRoom({
+                        ...local,
+                        assistantEnabled: dom.roomAiEnabled.checked,
+                        aiUserEnabled: false,
+                        allowAuthorColors: dom.roomColorsEnabled.checked,
+                        memberRole: 'host',
+                        syncState: 'local'
+                    });
+                    state.activeRoomId = saved.id;
+                    await state.repository.saveActiveRoom(saved.id);
+                    closeRoomDialog();
+                    render();
+                    setStatus('Local room created. It stays in this browser until you connect to cloud chat.');
+                    return;
+                }
+                const result = await state.cloud.createRoom({
+                    name: dom.roomName.value.trim() || undefined,
+                    accessMode,
+                    assistantEnabled: dom.roomAiEnabled.checked,
+                    allowAuthorColors: dom.roomColorsEnabled.checked,
+                    ...(password ? { password } : {})
+                });
+                const saved = await upsertRemoteRoom(result.room);
+                state.activeRoomId = saved.id;
+                await state.repository.saveActiveRoom(saved.id);
+                closeRoomDialog();
+                render();
+                await loadCloudRoom(saved, false);
+                setStatus('Room created. Public rooms are now discoverable; private rooms stay hidden.');
+                return;
+            }
+
+            if (!remoteRoom(room)) {
+                const timestamp = now();
+                const local = state.engine.createRoom(
+                    room.id,
+                    dom.roomName.value.trim(),
+                    room.ownerId ?? state.profile?.id ?? createId('local_owner'),
+                    accessMode,
+                    accessMode === 'private' ? (Boolean(password) || Boolean(room.passwordConfigured)) : false,
+                    dom.roomAiEnabled.checked,
+                    room.createdAt,
+                    timestamp
+                );
+                await persistRoom({
+                    ...room,
+                    ...local,
+                    assistantEnabled: dom.roomAiEnabled.checked,
+                    allowAuthorColors: dom.roomColorsEnabled.checked,
+                    syncState: 'local'
+                });
+                closeRoomDialog();
+                render();
+                setStatus('Local room settings saved.');
+                return;
+            }
+
+            const result = await state.cloud.updateRoom({
+                roomId: room.remoteId,
+                name: dom.roomName.value.trim(),
+                accessMode,
+                assistantEnabled: dom.roomAiEnabled.checked,
+                allowAuthorColors: dom.roomColorsEnabled.checked,
+                ...(password ? { password } : {})
+            });
+            await upsertRemoteRoom(result.room);
+            closeRoomDialog();
+            render();
+            await loadRoomDetails();
+            setStatus('Room settings saved.');
+        } catch (exception) {
+            dom.roomFormError.textContent = messageForError(exception);
+        } finally {
+            dom.saveRoomButton.disabled = false;
+        }
+    }
+
+    function closeJoinRoomDialog() {
+        if (dom.joinRoomDialog.open) dom.joinRoomDialog.close();
     }
 
     function openJoinRoomDialog() {
@@ -696,372 +1147,742 @@
             setStatus('Connect to cloud chat before joining a shared room.', true);
             return;
         }
-
         dom.joinRoomForm.reset();
-        clearJoinRoomFormError();
+        dom.joinRoomFormError.textContent = '';
         dom.joinRoomDialog.showModal();
-        dom.joinRoomId.focus();
-    }
-
-    function closeJoinRoomDialog() {
-        dom.joinRoomForm.reset();
-        if (dom.joinRoomDialog.open) dom.joinRoomDialog.close();
+        dom.joinRoomName.focus();
     }
 
     async function joinRoom(event) {
-        event.preventDefault();
-        clearJoinRoomFormError();
-
-        if (!state.cloudReady) {
-            dom.joinRoomFormError.textContent = 'Cloud chat is not connected yet. Please try again in a moment.';
-            return;
-        }
-
-        const roomPublicId = dom.joinRoomId.value.trim();
+        event?.preventDefault?.();
+        const name = dom.joinRoomName.value.trim();
         const password = dom.joinRoomPassword.value;
-        if (!roomPublicId) {
-            dom.joinRoomFormError.textContent = 'Enter the room ID shared by the room owner.';
+        dom.joinRoomFormError.textContent = '';
+        if (!name) {
+            dom.joinRoomFormError.textContent = 'Enter the room name.';
             return;
         }
-        if (roomPublicId.length > 120) {
-            dom.joinRoomFormError.textContent = 'That room ID is too long.';
-            return;
-        }
-
-        const passwordError = joinPasswordError(password);
-        if (passwordError) {
-            dom.joinRoomFormError.textContent = passwordError;
+        const error = passwordError(password);
+        if (error) {
+            dom.joinRoomFormError.textContent = error;
             return;
         }
 
         dom.joinRoomSubmitButton.disabled = true;
         try {
-            const result = await state.cloud.joinRoom({
-                roomPublicId,
-                ...(password ? { password } : {})
-            });
+            const result = await state.cloud.joinRoom({ roomName: name, ...(password ? { password } : {}) });
             const room = await upsertRemoteRoom(result.room);
             state.activeRoomId = room.id;
             await state.repository.saveActiveRoom(room.id);
             closeJoinRoomDialog();
             render();
-            setStatus('Joined the room. Loading its cloud messages…');
-
-            try {
-                await loadCloudRoom(room, false);
-                setStatus(`Joined ${room.name}. New messages will update automatically.`);
-            } catch (error) {
-                setStatus(`Joined ${room.name}, but could not load its messages: ${messageForError(error)}`, true);
-            }
-        } catch (error) {
-            dom.joinRoomFormError.textContent = messageForError(error);
+            await loadCloudRoom(room, false);
+            await loadRoomDetails();
+            setStatus('Joined ' + room.name + '.');
+        } catch (exception) {
+            dom.joinRoomFormError.textContent = messageForError(exception);
         } finally {
             dom.joinRoomSubmitButton.disabled = false;
         }
     }
 
-    async function saveRoom(event) {
-        event.preventDefault();
-        clearRoomFormError();
-
-        const previous = dom.roomFormMode.value === 'edit' ? getActiveRoom() : null;
-        const accessMode = dom.roomAccess.value;
-        const providedPassword = dom.roomPassword.value;
-        const requestedName = dom.roomName.value.trim();
-        const passwordConfigured = accessMode === 'password'
-            && (providedPassword.length >= 8 || Boolean(previous?.remoteId && previous?.passwordConfigured));
-
-        if (accessMode === 'password' && !passwordConfigured) {
-            dom.roomFormError.textContent = 'Use at least 8 characters for a password-protected room.';
+    function renderPublicRooms() {
+        dom.browseResults.replaceChildren();
+        if (!state.publicRooms.length) {
+            const empty = document.createElement('p');
+            empty.className = 'form-help';
+            empty.textContent = 'No public rooms match that search.';
+            dom.browseResults.appendChild(empty);
             return;
         }
-        if (accessMode === 'password' && !state.cloudReady) {
-            dom.roomFormError.textContent = 'Password-protected rooms need an active cloud connection. The password is never stored locally.';
-            return;
+        for (const room of state.publicRooms) {
+            const card = document.createElement('article');
+            card.className = 'browse-card';
+            const content = document.createElement('div');
+            const title = document.createElement('h3');
+            title.textContent = room.name;
+            const meta = document.createElement('p');
+            meta.textContent = room.member_count + ' people · ' + (room.assistant_enabled ? 'assistant enabled' : 'no assistant');
+            content.append(title, meta);
+            const join = document.createElement('button');
+            join.type = 'button';
+            join.className = 'compact-button primary-compact';
+            join.textContent = 'Join';
+            join.addEventListener('click', () => void joinPublicRoom(room));
+            card.append(content, join);
+            dom.browseResults.appendChild(card);
         }
-        if (previous?.remoteId && !state.cloudReady) {
-            dom.roomFormError.textContent = 'Cloud room settings need an active cloud connection.';
-            return;
-        }
+    }
 
+    async function loadPublicRooms() {
+        if (!state.cloudReady) return;
+        const requestId = ++state.browseRequestId;
+        const query = dom.browseQuery.value.trim();
+        dom.browseResultsStatus.textContent = 'Loading public rooms…';
         try {
-            const updatedAt = now();
-            if (previous?.remoteId) {
-                const result = await state.cloud.updateRoom({
-                    roomId: previous.remoteId,
-                    name: requestedName,
-                    accessMode,
-                    aiMode: dom.roomAiEnabled.checked ? 'on_demand' : 'off',
-                    ...(providedPassword ? { password: providedPassword } : {})
-                });
-                const room = await upsertRemoteRoom(result.room, previous);
-                state.activeRoomId = room.id;
-                await state.repository.saveActiveRoom(room.id);
-                closeRoomDialog();
-                render();
-                setStatus('Room settings saved to the cloud.');
-                return;
-            }
+            const result = await state.cloud.listPublicRooms(query);
+            if (requestId !== state.browseRequestId || !dom.browseRoomsDialog.open) return;
+            state.publicRooms = result.rooms ?? [];
+            dom.browseResultsStatus.textContent = state.publicRooms.length
+                ? state.publicRooms.length + ' public room' + (state.publicRooms.length === 1 ? '' : 's') + ' found'
+                : 'No public rooms found';
+            renderPublicRooms();
+        } catch (error) {
+            if (requestId !== state.browseRequestId || !dom.browseRoomsDialog.open) return;
+            dom.browseResultsStatus.textContent = messageForError(error);
+            state.publicRooms = [];
+            renderPublicRooms();
+        }
+    }
 
-            const canonical = state.engine.createRoom(
-                previous?.id ?? createId('room'),
-                requestedName,
-                state.profile.id,
-                accessMode,
-                passwordConfigured,
-                dom.roomAiEnabled.checked,
-                previous?.createdAt ?? updatedAt,
-                updatedAt
-            );
+    function openBrowseRoomsDialog() {
+        if (!state.cloudReady) {
+            setStatus('Connect to cloud chat before browsing public rooms.', true);
+            return;
+        }
+        dom.browseQuery.value = '';
+        state.publicRooms = [];
+        renderPublicRooms();
+        dom.browseResultsStatus.textContent = 'Loading public rooms…';
+        dom.browseRoomsDialog.showModal();
+        void loadPublicRooms();
+    }
 
-            if (accessMode === 'password') {
-                const cloudRoom = {
-                    ...previous,
-                    ...canonical,
-                    cloudRequestId: cloudUuid(),
-                    cloudRequestedName: requestedName,
-                    syncState: 'pending'
-                };
-                const result = await state.cloud.createRoom(roomCreatePayload(cloudRoom, providedPassword));
-                const room = await upsertRemoteRoom(result.room, cloudRoom);
-                state.activeRoomId = room.id;
-                await state.repository.saveActiveRoom(room.id);
-                closeRoomDialog();
-                render();
-                setStatus('Password-protected room created in the cloud.');
-                return;
-            }
-
-            const shouldQueueForCloud = cloudIsConfigured();
-            const cloudRequestId = shouldQueueForCloud
-                ? (previous?.syncState === 'pending' && previous.cloudRequestId ? previous.cloudRequestId : cloudUuid())
-                : null;
-            const room = {
-                ...previous,
-                ...canonical,
-                ...(cloudRequestId ? {
-                    cloudRequestId,
-                    cloudRequestedName: requestedName,
-                    syncState: 'pending'
-                } : { syncState: 'local' })
-            };
-            let outboxItem = null;
-
-            if (cloudRequestId) {
-                const snapshot = await state.repository.snapshot();
-                outboxItem = snapshot.outbox.find((item) => item.operationType === 'room.create' && item.entityId === room.id) ?? null;
-                if (outboxItem) {
-                    await saveRoomLocally(room);
-                } else {
-                    outboxItem = {
-                        id: createId('outbox'),
-                        operationType: 'room.create',
-                        entityId: room.id,
-                        createdAt: room.createdAt,
-                        retryCount: 0
-                    };
-                    await state.repository.saveRoomAndOutbox(room, outboxItem);
-                    replaceRoomInState(room);
-                }
-            } else {
-                await saveRoomLocally(room);
-            }
-
-            state.activeRoomId = room.id;
-            await state.repository.saveActiveRoom(room.id);
-            closeRoomDialog();
+    async function joinPublicRoom(room) {
+        try {
+            const result = await state.cloud.joinRoom({ roomName: room.name });
+            const joined = await upsertRemoteRoom(result.room);
+            state.activeRoomId = joined.id;
+            await state.repository.saveActiveRoom(joined.id);
+            if (dom.browseRoomsDialog.open) dom.browseRoomsDialog.close();
             render();
+            await loadCloudRoom(joined, false);
+            await loadRoomDetails();
+            setStatus('Joined ' + joined.name + '.');
+        } catch (error) {
+            dom.browseResultsStatus.textContent = messageForError(error);
+        }
+    }
 
-            if (state.cloudReady && outboxItem) {
-                try {
-                    await syncRoomCreate(room, outboxItem);
-                    render();
-                    setStatus(previous ? 'Room settings saved and synchronized.' : 'Room created in the cloud.');
-                    return;
-                } catch (error) {
-                    if (isPermanentCloudFailure(error)) {
-                        await setRoomSyncState(room, 'failed');
-                        await state.repository.removeOutboxItem(outboxItem.id);
-                    }
-                }
+    async function sendMessage(event) {
+        event?.preventDefault?.();
+        const room = getActiveRoom();
+        const body = dom.messageInput.value.trim();
+        if (!room || !body) return;
+        const localMessage = state.engine.createMessage(
+            createId('message'),
+            room.id,
+            state.profile?.uniqueId ?? state.profile?.id ?? 'local-user',
+            state.profile?.displayName ?? 'Guest',
+            body,
+            now(),
+            remoteRoom(room) ? 'pending' : 'local'
+        );
+        const message = {
+            ...localMessage,
+            authorColorKey: state.profile?.messageColorKey ?? 'sky',
+            messageKind: 'user',
+            ...(remoteRoom(room) ? { clientMessageId: cloudUuid() } : {})
+        };
+        try {
+            let outbox = null;
+            if (remoteRoom(room)) {
+                outbox = {
+                    id: createId('outbox'),
+                    operationType: 'message.send',
+                    entityId: message.id,
+                    roomId: room.id,
+                    createdAt: message.clientCreatedAt
+                };
+                await state.repository.saveMessageAndOutbox(message, outbox);
+                replaceMessage(message);
+            } else {
+                await saveMessage(message);
             }
+            dom.messageInput.value = '';
+            resizeComposer();
+            renderRoomList();
+            renderMessages();
 
-            setStatus(outboxItem
-                ? 'Room saved locally and queued for cloud creation.'
-                : (previous ? 'Room settings saved locally.' : 'Room created locally.'));
+            if (outbox && state.cloudReady) {
+                const result = await state.cloud.sendMessage({
+                    roomId: room.remoteId,
+                    clientMessageId: message.clientMessageId,
+                    body: message.body
+                });
+                await upsertRemoteMessage(result.message, room.id);
+                await state.repository.removeOutboxItem(outbox.id);
+                renderMessages();
+                setStatus('Message delivered.');
+            } else if (outbox) {
+                setStatus('Message saved locally and queued until cloud reconnects.');
+            } else {
+                setStatus('Message saved in this browser.');
+            }
+        } catch (error) {
+            if (remoteRoom(room)) {
+                await saveMessage({ ...message, syncState: 'failed' });
+            }
+            setStatus('Could not send message: ' + messageForError(error), true);
+        }
+    }
+
+    async function saveProfile() {
+        if (!state.profile) return;
+        const displayName = dom.profileName.value.trim();
+        if (!displayName) {
+            dom.profileName.value = state.profile.displayName;
+            setStatus('Choose a display name before saving it.', true);
+            return;
+        }
+        try {
+            if (state.cloudReady) {
+                const result = await state.cloud.updateProfile({
+                    displayName,
+                    messageColorKey: dom.profileColor.value
+                });
+                await upsertCloudProfile(result.profile);
+                renderProfile();
+                setStatus('Profile saved. Your new color applies to future messages.');
+            } else {
+                const canonical = state.engine.normalizeProfile(state.profile.id, displayName, state.profile.createdAt);
+                const profile = { ...state.profile, ...canonical, messageColorKey: dom.profileColor.value };
+                await state.repository.saveProfile(profile);
+                state.profile = profile;
+                renderProfile();
+                setStatus('Profile saved locally. Global display-name uniqueness starts after cloud connection.');
+            }
+        } catch (error) {
+            dom.profileName.value = state.profile.displayName;
+            setStatus(messageForError(error), true);
+        }
+    }
+
+    async function copyUniqueId() {
+        const value = String(state.profile?.uniqueId ?? '');
+        if (!value.startsWith('U-')) return;
+        try {
+            await navigator.clipboard.writeText(value);
+            setStatus('Unique ID copied.');
+        } catch {
+            setStatus('Could not copy your Unique ID automatically.', true);
+        }
+    }
+
+    function openAccountDialog() {
+        dom.accountFormError.textContent = '';
+        const guest = isGuest();
+        const signedIn = isRegistered();
+        const signedOut = !state.auth.userId;
+        dom.guestUpgradePanel.hidden = !guest;
+        dom.setPasswordPanel.hidden = !signedIn;
+        dom.signedInPanel.hidden = !signedIn;
+        dom.signedOutPanel.hidden = !signedOut;
+        dom.signInPanel.hidden = false;
+        dom.accountSummary.textContent = guest
+            ? 'You are using ' + (state.profile?.uniqueId ?? 'a temporary identity') + '. Upgrading keeps the same chat history.'
+            : (signedIn
+                ? 'You are signed in as ' + (state.auth.email ?? 'a connected account') + '.'
+                : 'You are signed out. Local browser data is separate from any account you sign into.');
+        dom.accountDialog.showModal();
+    }
+
+    function closeAccountDialog() {
+        if (dom.accountDialog.open) dom.accountDialog.close();
+    }
+
+    async function upgradeEmail() {
+        dom.accountFormError.textContent = '';
+        const email = dom.upgradeEmail.value.trim();
+        if (!email) {
+            dom.accountFormError.textContent = 'Enter an email address.';
+            return;
+        }
+        dom.upgradeEmailButton.disabled = true;
+        try {
+            await state.cloud.beginEmailUpgrade(email, window.location.origin);
+            dom.accountFormError.textContent = 'Confirmation sent. Open the email link, then return here to set your password.';
+        } catch (error) {
+            dom.accountFormError.textContent = messageForError(error);
+        } finally {
+            dom.upgradeEmailButton.disabled = false;
+        }
+    }
+
+    async function setPassword() {
+        const password = dom.newAccountPassword.value;
+        if (password.length < 8) {
+            dom.accountFormError.textContent = 'Use at least 8 characters for your password.';
+            return;
+        }
+        dom.setPasswordButton.disabled = true;
+        try {
+            await state.cloud.setPassword(password);
+            dom.newAccountPassword.value = '';
+            dom.accountFormError.textContent = 'Password saved.';
+        } catch (error) {
+            dom.accountFormError.textContent = messageForError(error);
+        } finally {
+            dom.setPasswordButton.disabled = false;
+        }
+    }
+
+    async function signInWithPassword() {
+        const email = dom.signInEmail.value.trim();
+        const password = dom.signInPassword.value;
+        if (!email || !password) {
+            dom.accountFormError.textContent = 'Enter your email and password.';
+            return;
+        }
+        dom.signInButton.disabled = true;
+        try {
+            await state.cloud.signInWithPassword(email, password);
+            dom.accountFormError.textContent = 'Signing in…';
+        } catch (error) {
+            dom.accountFormError.textContent = messageForError(error);
+        } finally {
+            dom.signInButton.disabled = false;
+        }
+    }
+
+    async function linkGoogle() {
+        try {
+            await state.cloud.linkGoogleIdentity(window.location.origin);
+        } catch (error) {
+            dom.accountFormError.textContent = messageForError(error);
+        }
+    }
+
+    async function signInGoogle() {
+        try {
+            await state.cloud.signInWithGoogle(window.location.origin);
+        } catch (error) {
+            dom.accountFormError.textContent = messageForError(error);
+        }
+    }
+
+    async function signOut() {
+        try {
+            await state.cloud.signOut();
+            closeAccountDialog();
+        } catch (error) {
+            dom.accountFormError.textContent = messageForError(error);
+        }
+    }
+
+    async function continueAsGuest() {
+        try {
+            await state.cloud.initialize({ createGuest: true });
+            closeAccountDialog();
+        } catch (error) {
+            dom.accountFormError.textContent = messageForError(error);
+        }
+    }
+
+    function renderFriends() {
+        dom.friendsList.replaceChildren();
+        if (!state.friends.length) {
+            const empty = document.createElement('p');
+            empty.className = 'form-help';
+            empty.textContent = 'No friend requests or friends yet.';
+            dom.friendsList.appendChild(empty);
+            return;
+        }
+        for (const friend of state.friends) {
+            const row = document.createElement('div');
+            row.className = 'friend-row';
+            const identity = document.createElement('div');
+            identity.className = 'friend-identity';
+            const name = document.createElement('span');
+            name.className = 'friend-name';
+            name.textContent = friend.display_name;
+            const id = document.createElement('span');
+            id.className = 'friend-id';
+            id.textContent = friend.unique_id;
+            identity.append(name, id);
+            const actions = document.createElement('div');
+            actions.className = 'row-actions';
+            const status = document.createElement('span');
+            status.className = 'friend-status ' + (friend.direction ?? '');
+            status.textContent = friend.status === 'pending' ? (friend.direction === 'incoming' ? 'Request' : 'Pending') : 'Friends';
+            actions.appendChild(status);
+            if (friend.status === 'pending' && friend.direction === 'incoming') {
+                const accept = document.createElement('button');
+                accept.type = 'button';
+                accept.className = 'row-button';
+                accept.textContent = 'Accept';
+                accept.addEventListener('click', () => void acceptFriend(friend.unique_id));
+                actions.appendChild(accept);
+            }
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.className = 'row-button danger';
+            remove.textContent = friend.status === 'pending' ? 'Cancel' : 'Remove';
+            remove.addEventListener('click', () => void removeFriend(friend.unique_id));
+            actions.appendChild(remove);
+            row.append(identity, actions);
+            dom.friendsList.appendChild(row);
+        }
+    }
+
+    async function loadFriends() {
+        const result = await state.cloud.listFriends();
+        state.friends = result.friends ?? [];
+        renderFriends();
+    }
+
+    async function openFriendsDialog() {
+        dom.friendsFormError.textContent = '';
+        const guest = !isRegistered();
+        dom.friendsGuestNote.hidden = !guest;
+        dom.friendAddControls.hidden = guest;
+        dom.friendsList.replaceChildren();
+        if (guest) {
+            const note = document.createElement('p');
+            note.className = 'form-help';
+            note.textContent = 'Sign in to send, accept, or manage friend requests.';
+            dom.friendsList.appendChild(note);
+        } else {
+            try {
+                await loadFriends();
+            } catch (error) {
+                dom.friendsFormError.textContent = messageForError(error);
+            }
+        }
+        dom.friendsDialog.showModal();
+    }
+
+    async function requestFriend() {
+        try {
+            await state.cloud.requestFriend(dom.friendUniqueId.value.trim().toUpperCase());
+            dom.friendUniqueId.value = '';
+            await loadFriends();
+            dom.friendsFormError.textContent = 'Friend request sent.';
+        } catch (error) {
+            dom.friendsFormError.textContent = messageForError(error);
+        }
+    }
+
+    async function acceptFriend(uniqueId) {
+        try {
+            await state.cloud.acceptFriend(uniqueId);
+            await loadFriends();
+        } catch (error) {
+            dom.friendsFormError.textContent = messageForError(error);
+        }
+    }
+
+    async function removeFriend(uniqueId) {
+        try {
+            await state.cloud.removeFriend(uniqueId);
+            await loadFriends();
+        } catch (error) {
+            dom.friendsFormError.textContent = messageForError(error);
+        }
+    }
+
+    function metricCard(label, value) {
+        const item = document.createElement('article');
+        item.className = 'metric-card';
+        const name = document.createElement('span');
+        name.textContent = label;
+        const number = document.createElement('strong');
+        number.textContent = String(value);
+        item.append(name, number);
+        return item;
+    }
+
+    async function openMetricsDialog() {
+        dom.metricsGrid.replaceChildren();
+        dom.metricsNote.textContent = 'Loading metrics…';
+        dom.metricsDialog.showModal();
+        try {
+            const metrics = (await state.cloud.platformMetrics()).metrics ?? {};
+            dom.metricsNote.textContent = 'Live platform health. Retention is registered-account D1 / D7 / D30.';
+            dom.metricsGrid.append(
+                metricCard('Online now', metrics.online_total ?? 0),
+                metricCard('Signed in', metrics.online_registered ?? 0),
+                metricCard('Guests', metrics.online_guests ?? 0),
+                metricCard('Active rooms', metrics.active_rooms ?? 0),
+                metricCard('D1 retention', String(metrics.retention?.d1 ?? 0) + '%'),
+                metricCard('D7 retention', String(metrics.retention?.d7 ?? 0) + '%'),
+                metricCard('D30 retention', String(metrics.retention?.d30 ?? 0) + '%')
+            );
+        } catch (error) {
+            dom.metricsNote.textContent = messageForError(error);
+        }
+    }
+
+    async function changeMemberRole(member, role) {
+        const room = getActiveRoom();
+        if (!room) return;
+        try {
+            await state.cloud.setMemberRole({ roomId: room.remoteId, uniqueId: member.unique_id, role });
+            await loadRoomDetails();
+            setStatus('Member role updated.');
         } catch (error) {
             dom.roomFormError.textContent = messageForError(error);
         }
     }
 
-    async function saveProfile() {
-        const requestedName = dom.profileName.value.trim();
-        if (!requestedName) {
-            dom.profileName.value = state.profile.displayName;
-            setStatus('Choose a display name before saving it.', true);
-            return;
-        }
-
+    async function transferHost(member) {
+        const room = getActiveRoom();
+        if (!room || !window.confirm('Transfer host to ' + member.display_name + '? You will become a moderator.')) return;
         try {
-            const requestedUsername = dom.profileUsername.value.trim().toLowerCase();
-            if (state.cloudReady) {
-                const result = await state.cloud.updateProfile({
-                    displayName: requestedName,
-                    ...(requestedUsername && requestedUsername !== state.profile.username ? { username: requestedUsername } : {})
-                });
-                await upsertCloudProfile(result.profile);
-                renderProfile();
-                setStatus('Profile saved to your cloud account.');
-                return;
-            }
-
-            const canonical = state.engine.normalizeProfile(state.profile.id, requestedName, state.profile.createdAt);
-            const profile = {
-                ...state.profile,
-                ...canonical,
-                username: state.profile.username,
-                remotePublicId: state.profile.remotePublicId,
-                cloudCreatedAt: state.profile.cloudCreatedAt,
-                authKind: state.profile.authKind
-            };
-            await state.repository.saveProfile(profile);
-            state.profile = profile;
-            renderProfile();
-            setStatus('Display name saved locally. It is not globally unique until cloud identity is connected.');
+            await state.cloud.transferHost({ roomId: room.remoteId, uniqueId: member.unique_id });
+            await reconcileAuth(state.cloud.getAuthState());
+            await loadRoomDetails();
+            setStatus('Host transferred.');
         } catch (error) {
-            dom.profileName.value = state.profile.displayName;
-            dom.profileUsername.value = state.profile.username ?? '';
+            dom.roomFormError.textContent = messageForError(error);
+        }
+    }
+
+    async function removeMember(member) {
+        const room = getActiveRoom();
+        if (!room || !window.confirm('Remove ' + member.display_name + ' from this room?')) return;
+        try {
+            await state.cloud.removeMember({ roomId: room.remoteId, uniqueId: member.unique_id });
+            await loadRoomDetails();
+            setStatus('Member removed.');
+        } catch (error) {
+            dom.roomFormError.textContent = messageForError(error);
+        }
+    }
+
+    async function banMember(member) {
+        const room = getActiveRoom();
+        if (!room || !window.confirm('Ban ' + member.display_name + ' from this room?')) return;
+        try {
+            await state.cloud.banMember({ roomId: room.remoteId, uniqueId: member.unique_id });
+            await loadRoomDetails();
+            setStatus('Member banned.');
+        } catch (error) {
+            dom.roomFormError.textContent = messageForError(error);
+        }
+    }
+
+    async function addAiUser() {
+        const room = getActiveRoom();
+        const displayName = dom.newAiUserName.value.trim();
+        if (!room || !displayName) return;
+        try {
+            await state.cloud.addAiUser({ roomId: room.remoteId, displayName });
+            dom.newAiUserName.value = '';
+            await loadRoomDetails();
+            setStatus('AI user added. A provider must still be configured before it can reply.');
+        } catch (error) {
+            dom.roomFormError.textContent = messageForError(error);
+        }
+    }
+
+    async function toggleAiUser(aiUser, enabled) {
+        const room = getActiveRoom();
+        if (!room) return;
+        try {
+            await state.cloud.updateAiUser({ roomId: room.remoteId, aiUserId: aiUser.id, enabled });
+            await loadRoomDetails();
+        } catch (error) {
+            dom.roomFormError.textContent = messageForError(error);
+        }
+    }
+
+    async function removeAiUser(aiUser) {
+        const room = getActiveRoom();
+        if (!room || !window.confirm('Remove ' + aiUser.display_name + '? Its past messages will remain.')) return;
+        try {
+            await state.cloud.removeAiUser({ roomId: room.remoteId, aiUserId: aiUser.id });
+            await loadRoomDetails();
+        } catch (error) {
+            dom.roomFormError.textContent = messageForError(error);
+        }
+    }
+
+    async function leaveRoom() {
+        const room = getActiveRoom();
+        if (!room || !remoteRoom(room) || !window.confirm('Leave ' + room.name + '?')) return;
+        try {
+            await state.cloud.leaveRoom(room.remoteId);
+            await state.repository.removeRoom(room.id);
+            state.rooms = state.rooms.filter((candidate) => candidate.id !== room.id);
+            state.messagesByRoom.delete(room.id);
+            state.activeRoomId = state.rooms[0]?.id ?? null;
+            await state.repository.saveActiveRoom(state.activeRoomId);
+            await state.cloud.unsubscribe();
+            render();
+            setStatus('You left the room.');
+        } catch (error) {
             setStatus(messageForError(error), true);
         }
     }
 
-    async function sendMessage(event) {
-        event.preventDefault();
-        const body = dom.messageInput.value.trim();
+    async function deleteRoom() {
         const room = getActiveRoom();
-        if (!body || !room) return;
-
+        if (!room || !canDeleteRoom(room)) return;
+        const scope = remoteRoom(room) ? 'for everyone' : 'from this browser';
+        if (!window.confirm('Delete ' + room.name + ' ' + scope + '? This cannot be undone from the app.')) return;
         try {
-            const shouldQueueForCloud = Boolean(room.remoteId && cloudIsConfigured());
-            const canonical = state.engine.createMessage(
-                createId('message'),
-                room.id,
-                state.profile.id,
-                state.profile.displayName,
-                body,
-                now(),
-                shouldQueueForCloud ? 'pending' : 'local'
-            );
-            const message = {
-                ...canonical,
-                ...(shouldQueueForCloud ? { clientMessageId: cloudUuid() } : {})
-            };
-            let outboxItem = null;
-
-            if (shouldQueueForCloud) {
-                outboxItem = {
-                    id: createId('outbox'),
-                    operationType: 'message.send',
-                    entityId: message.id,
-                    roomId: room.id,
-                    createdAt: message.clientCreatedAt,
-                    retryCount: 0
-                };
-                await state.repository.saveMessageAndOutbox(message, outboxItem);
-                replaceMessageInState(message);
-            } else {
-                await saveMessageLocally(message);
-            }
-
-            dom.messageInput.value = '';
-            renderRoomList();
-            renderMessages();
-
-            if (state.cloudReady && outboxItem) {
-                try {
-                    await syncQueuedMessage(message, outboxItem);
-                    renderRoomList();
-                    renderMessages();
-                    setStatus('Message synchronized to the cloud.');
-                    dom.messageInput.focus();
-                    return;
-                } catch (error) {
-                    if (isPermanentCloudFailure(error)) {
-                        await setMessageSyncState(message, 'failed');
-                        await state.repository.removeOutboxItem(outboxItem.id);
-                    }
-                }
-            }
-
-            setStatus(outboxItem
-                ? 'Message saved locally and queued for cloud sync.'
-                : 'Message saved locally. This local-only room will not upload it automatically.');
-            dom.messageInput.focus();
+            if (remoteRoom(room)) await state.cloud.deleteRoom(room.remoteId);
+            await state.repository.removeRoom(room.id);
+            state.rooms = state.rooms.filter((candidate) => candidate.id !== room.id);
+            state.messagesByRoom.delete(room.id);
+            state.activeRoomId = state.rooms[0]?.id ?? null;
+            await state.repository.saveActiveRoom(state.activeRoomId);
+            closeRoomDialog();
+            render();
+            setStatus('Room deleted.');
         } catch (error) {
-            setStatus(`Could not save the message: ${messageForError(error)}`, true);
+            dom.roomFormError.textContent = messageForError(error);
         }
     }
 
+    function resizeComposer() {
+        dom.messageInput.style.height = 'auto';
+        dom.messageInput.style.height = Math.min(dom.messageInput.scrollHeight, 150) + 'px';
+    }
+
     function bindEvents() {
-        dom.profileName.addEventListener('change', saveProfile);
-        dom.profileUsername.addEventListener('change', saveProfile);
-        dom.createRoomButton.addEventListener('click', () => openRoomDialog('create'));
+        dom.profileName.addEventListener('change', () => void saveProfile());
+        dom.profileColor.addEventListener('change', () => void saveProfile());
+        dom.saveProfileButton.addEventListener('click', () => void saveProfile());
+        dom.copyUniqueIdButton.addEventListener('click', () => void copyUniqueId());
+        dom.accountButton.addEventListener('click', openAccountDialog);
+        dom.mobileAccountButton.addEventListener('click', openAccountDialog);
+        dom.browseRoomsButton.addEventListener('click', openBrowseRoomsDialog);
+        dom.mobileBrowseButton.addEventListener('click', openBrowseRoomsDialog);
+        dom.createRoomButton.addEventListener('click', () => void openRoomDialog('create'));
+        dom.mobileCreateButton.addEventListener('click', () => void openRoomDialog('create'));
         dom.joinRoomButton.addEventListener('click', openJoinRoomDialog);
-        dom.editRoomButton.addEventListener('click', () => openRoomDialog('edit'));
+        dom.editRoomButton.addEventListener('click', () => void openRoomDialog('edit'));
+        dom.membersButton.addEventListener('click', () => {
+            if (window.matchMedia('(max-width: 1190px)').matches) openMobileContext('members');
+            else setContext('members');
+        });
+        dom.mobilePeopleButton.addEventListener('click', () => openMobileContext('members'));
+        dom.mobileRoomsButton.addEventListener('click', () => document.querySelector('.rooms-section')?.scrollIntoView({ behavior: 'smooth' }));
+        dom.mobileContextCloseButton.addEventListener('click', closeMobileContext);
+        dom.friendsButton.addEventListener('click', () => void openFriendsDialog());
+        dom.metricsButton.addEventListener('click', () => void openMetricsDialog());
+        dom.leaveRoomButton.addEventListener('click', () => void leaveRoom());
+        dom.refreshMembersButton.addEventListener('click', () => void loadRoomDetails());
+        dom.summarizeRoomButton.addEventListener('click', () => setStatus('AI summaries are not connected yet, so no room content was read.'));
+        for (const tab of dom.contextTabs) tab.addEventListener('click', () => setContext(tab.dataset.context));
+
         dom.roomAccess.addEventListener('change', setPasswordVisibility);
-        dom.roomForm.addEventListener('submit', saveRoom);
+        dom.roomForm.addEventListener('submit', (event) => void saveRoom(event));
         dom.closeRoomDialogButton.addEventListener('click', closeRoomDialog);
         dom.cancelRoomButton.addEventListener('click', closeRoomDialog);
+        dom.addAiUserButton.addEventListener('click', () => void addAiUser());
+        dom.deleteRoomButton.addEventListener('click', () => void deleteRoom());
         dom.roomDialog.addEventListener('close', () => {
             dom.roomPassword.value = '';
-            clearRoomFormError();
+            dom.roomFormError.textContent = '';
         });
-        dom.joinRoomForm.addEventListener('submit', joinRoom);
+
+        dom.joinRoomForm.addEventListener('submit', (event) => void joinRoom(event));
         dom.closeJoinRoomDialogButton.addEventListener('click', closeJoinRoomDialog);
         dom.cancelJoinRoomButton.addEventListener('click', closeJoinRoomDialog);
         dom.joinRoomDialog.addEventListener('close', () => {
             dom.joinRoomForm.reset();
-            clearJoinRoomFormError();
+            dom.joinRoomFormError.textContent = '';
         });
-        dom.messageForm.addEventListener('submit', sendMessage);
+
+        dom.closeBrowseRoomsDialogButton.addEventListener('click', () => dom.browseRoomsDialog.close());
+        dom.cancelBrowseRoomsButton.addEventListener('click', () => dom.browseRoomsDialog.close());
+        dom.browseRoomsForm.addEventListener('submit', (event) => {
+            event?.preventDefault?.();
+            void loadPublicRooms();
+        });
+        dom.browseQuery.addEventListener('input', () => {
+            window.clearTimeout(state.browseTimer);
+            state.browseTimer = window.setTimeout(() => void loadPublicRooms(), 220);
+        });
+
+        dom.closeAccountDialogButton.addEventListener('click', closeAccountDialog);
+        dom.cancelAccountButton.addEventListener('click', closeAccountDialog);
+        dom.accountDialog.querySelector('form').addEventListener('submit', (event) => event?.preventDefault?.());
+        dom.upgradeEmailButton.addEventListener('click', () => void upgradeEmail());
+        dom.setPasswordButton.addEventListener('click', () => void setPassword());
+        dom.signInButton.addEventListener('click', () => void signInWithPassword());
+        dom.linkGoogleButton.addEventListener('click', () => void linkGoogle());
+        dom.signInGoogleButton.addEventListener('click', () => void signInGoogle());
+        dom.signOutButton.addEventListener('click', () => void signOut());
+        dom.continueGuestButton.addEventListener('click', () => void continueAsGuest());
+
+        dom.closeFriendsDialogButton.addEventListener('click', () => dom.friendsDialog.close());
+        dom.cancelFriendsButton.addEventListener('click', () => dom.friendsDialog.close());
+        dom.requestFriendButton.addEventListener('click', () => void requestFriend());
+        dom.friendsDialog.querySelector('form').addEventListener('submit', (event) => {
+            event?.preventDefault?.();
+            if (isRegistered()) void requestFriend();
+        });
+        dom.closeMetricsDialogButton.addEventListener('click', () => dom.metricsDialog.close());
+        dom.cancelMetricsButton.addEventListener('click', () => dom.metricsDialog.close());
+
+        dom.messageForm.addEventListener('submit', (event) => void sendMessage(event));
+        dom.messageInput.addEventListener('input', resizeComposer);
+        dom.messageInput.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault();
+                dom.messageForm.requestSubmit();
+            }
+        });
+
         window.addEventListener('online', () => {
-            void connectCloud();
+            if (state.cloud) void state.cloud.initialize({ createGuest: false });
         });
         window.addEventListener('offline', () => {
             state.cloudReady = false;
-            renderProfile();
-            setStatus('You are offline. New local messages remain safe in this browser.');
+            stopPresenceTimer();
+            render();
+            setStatus('You are offline. Local messages remain safe in this browser.');
+        });
+        window.addEventListener('resize', () => {
+            if (!window.matchMedia('(max-width: 1190px)').matches) closeMobileContext();
         });
     }
 
     async function start() {
-        if (typeof createChat !== 'function') {
-            throw new Error('The WebAssembly loader was not found. Serve the build folder over HTTP.');
-        }
-        if (!window.LocalChatRepository) {
-            throw new Error('The local storage adapter was not loaded.');
-        }
+        const coreFactory = window.createChat ?? (typeof createChat === 'function' ? createChat : null);
+        if (typeof coreFactory !== 'function') throw new Error('The WebAssembly loader was not found. Serve the build folder over HTTP.');
+        if (!window.LocalChatRepository) throw new Error('The local storage adapter was not loaded.');
 
-        state.module = await createChat();
+        state.module = await coreFactory();
         state.engine = new state.module.ChatEngine();
         state.repository = new window.LocalChatRepository();
-        await state.repository.open();
-        await hydrateLocalState();
         bindEvents();
-        render();
-        dom.messageInput.disabled = false;
-        dom.sendButton.disabled = false;
-        setStatus(cloudIsConfigured()
-            ? 'Local chat is ready. Connecting to your temporary cloud profile…'
-            : 'Local chat is ready. Rooms and messages are stored in this browser only.');
-        dom.messageInput.focus();
-        if (cloudIsConfigured()) {
-            void connectCloud();
+
+        if (cloudConfigured()) {
+            state.cloud = new window.CloudChatAdapter(window.ChatCloudConfig);
+            state.cloud.onAuthChange((snapshot) => {
+                void queueAuthReconciliation(snapshot);
+            });
+            try {
+                await state.cloud.initialize({ createGuest: true });
+                await state.authReconcilePromise;
+            } catch (error) {
+                await state.repository.open('offline', { claimLegacy: true });
+                state.repositoryScope = 'offline';
+                await hydrateRepository({ seedWhenEmpty: true });
+                state.cloudReady = false;
+                render();
+                setStatus('Cloud chat is unavailable right now. Local rooms and messages still work in this browser. (' + messageForError(error) + ')', true);
+            }
+        } else {
+            await state.repository.open('offline', { claimLegacy: true });
+            state.repositoryScope = 'offline';
+            await hydrateRepository({ seedWhenEmpty: true });
+            render();
+            setStatus('Local chat is ready. Rooms and messages are stored in this browser.');
         }
+
+        render();
+        resizeComposer();
+        if (!dom.messageInput.disabled) dom.messageInput.focus();
     }
 
     start().catch((error) => {
         console.error(error);
-        setStatus(`Chat could not start: ${messageForError(error)}`, true);
+        setStatus('Chat could not start: ' + messageForError(error), true);
     });
 })();

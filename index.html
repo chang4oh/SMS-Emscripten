@@ -3,76 +3,179 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#121820">
-    <title>Offline C++ Chat</title>
+    <meta name="theme-color" content="#0b1020">
+    <title>Relay — Chat that stays yours</title>
     <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <div class="app-shell">
-    <aside class="sidebar" aria-label="Chat navigation">
-        <div class="brand">
-            <p class="eyebrow">OFFLINE-CAPABLE CHAT</p>
-            <h1>Chat rooms</h1>
-            <p>Saved locally first, then synchronized only with your authorized cloud rooms.</p>
-        </div>
+    <aside class="sidebar" aria-label="Primary navigation">
+        <header class="brand">
+            <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></div>
+            <div>
+                <p class="eyebrow">RELAY</p>
+                <h1>Gather, clearly.</h1>
+            </div>
+        </header>
+        <p class="brand-copy">Local-first conversations with simple rooms, real ownership, and a clear line between people and AI.</p>
 
-        <section class="profile-card" aria-labelledby="profile-heading">
-            <h2 id="profile-heading">Your profile</h2>
-            <label for="profile-name">Display name</label>
-            <input id="profile-name" type="text" maxlength="40" autocomplete="nickname">
-            <label for="profile-username">Unique user name</label>
-            <input id="profile-username" type="text" maxlength="32" autocomplete="username"
-                   autocapitalize="none" spellcheck="false" disabled>
-            <p class="form-help">Cloud connection assigns a temporary name; you can change it when it is available.</p>
-            <p id="profile-id" class="identity-value"></p>
-            <p id="profile-created" class="muted"></p>
+        <section class="account-card" aria-labelledby="profile-heading">
+            <div class="account-heading">
+                <div class="avatar" id="profile-avatar" aria-hidden="true">?</div>
+                <div>
+                    <p class="eyebrow">YOUR IDENTITY</p>
+                    <h2 id="profile-heading">Loading profile</h2>
+                </div>
+                <button id="account-btn" class="icon-button subtle" type="button" aria-label="Open account options">•••</button>
+            </div>
+            <label class="sr-only" for="profile-name">Display name</label>
+            <input id="profile-name" class="profile-name-input" type="text" maxlength="40" autocomplete="nickname"
+                   placeholder="Choose a display name">
+            <label class="inline-label" for="profile-color">New-message color</label>
+            <select id="profile-color" aria-label="New-message color">
+                <option value="sky">Sky</option>
+                <option value="violet">Violet</option>
+                <option value="rose">Rose</option>
+                <option value="amber">Amber</option>
+                <option value="mint">Mint</option>
+                <option value="coral">Coral</option>
+                <option value="slate">Slate</option>
+                <option value="indigo">Indigo</option>
+            </select>
+            <button id="save-profile-btn" class="text-action" type="button">Save profile</button>
+            <div class="identity-stack">
+                <span class="identity-label">UNIQUE ID</span>
+                <button id="copy-unique-id-btn" class="identity-value copyable" type="button" title="Copy unique ID">Loading…</button>
+                <span id="profile-account-state" class="identity-status">Connecting…</span>
+                <span id="profile-created" class="identity-date"></span>
+            </div>
         </section>
 
-        <div class="room-list-heading">
-            <h2>Your rooms</h2>
-            <div class="room-list-actions">
-                <button id="join-room-btn" class="button secondary" type="button" disabled>Join</button>
-                <button id="create-room-btn" class="button secondary" type="button">Create</button>
+        <nav class="nav-actions" aria-label="Workspace">
+            <button id="browse-rooms-btn" class="nav-button" type="button">
+                <span class="nav-icon" aria-hidden="true">⌁</span><span>Discover public rooms</span>
+            </button>
+            <button id="friends-btn" class="nav-button" type="button">
+                <span class="nav-icon" aria-hidden="true">♧</span><span>Friends</span>
+            </button>
+            <button id="metrics-btn" class="nav-button" type="button">
+                <span class="nav-icon" aria-hidden="true">◒</span><span>Platform metrics</span>
+            </button>
+        </nav>
+
+        <section class="rooms-section" aria-labelledby="rooms-heading">
+            <div class="section-heading">
+                <div>
+                    <p class="eyebrow">WORKSPACES</p>
+                    <h2 id="rooms-heading">Your rooms</h2>
+                </div>
+                <div class="room-actions">
+                    <button id="join-room-btn" class="compact-button" type="button" title="Join a room by name">Join</button>
+                    <button id="create-room-btn" class="compact-button primary-compact" type="button" title="Create a room">New</button>
+                </div>
             </div>
-        </div>
-        <nav id="room-list" class="room-list" aria-label="Your chat rooms"></nav>
+            <nav id="room-list" class="room-list" aria-label="Your chat rooms"></nav>
+            <p id="empty-room-list" class="empty-rooms" hidden>Discover a public room, or join one with its name and password.</p>
+        </section>
+
+        <footer class="sidebar-footer">
+            <div class="connection-status">
+                <span class="presence-dot" aria-hidden="true"></span>
+                <span id="connection-label">Local storage ready</span>
+            </div>
+            <nav class="legal-links" aria-label="Legal information">
+                <a href="privacy.html">Privacy</a>
+                <span aria-hidden="true">·</span>
+                <a href="terms.html">Terms</a>
+            </nav>
+        </footer>
     </aside>
 
     <main class="chat-panel">
         <header class="room-header">
-            <div>
-                <p class="eyebrow">CURRENT ROOM</p>
-                <h2 id="room-title">Loading…</h2>
-                <div class="room-meta">
-                    <span id="room-access-badge" class="badge"></span>
-                    <span id="room-ai-badge" class="badge"></span>
-                    <span id="room-id" class="identity-value"></span>
+            <div class="room-title-wrap">
+                <p id="room-kicker" class="eyebrow">YOUR CONVERSATION</p>
+                <div class="room-title-row">
+                    <h2 id="room-title">Preparing your chat…</h2>
+                    <span id="room-access-badge" class="badge" hidden></span>
+                    <span id="room-ai-badge" class="badge accent" hidden></span>
                 </div>
+                <p id="room-subtitle" class="room-subtitle">Messages are saved locally first.</p>
             </div>
-            <button id="edit-room-btn" class="button secondary" type="button" disabled>Room settings</button>
+            <div class="room-header-actions">
+                <button id="members-btn" class="header-button" type="button">People</button>
+                <button id="edit-room-btn" class="header-button" type="button">Room settings</button>
+            </div>
         </header>
 
-        <p id="status" role="status" class="status">Loading local chat…</p>
-        <section id="chat-box" class="chat-box" aria-live="polite" aria-label="Messages"></section>
+        <p id="status" role="status" class="status">Preparing local chat…</p>
+        <section id="chat-box" class="chat-box" role="log" aria-live="polite" aria-relevant="additions text"
+                 aria-label="Chat messages"></section>
 
         <form id="message-form" class="message-form">
             <label class="sr-only" for="message-input">Message</label>
-            <input id="message-input" type="text" maxlength="2000" autocomplete="off"
-                   placeholder="Write a message…" disabled>
-            <button id="send-btn" class="button primary" type="submit" disabled>Send</button>
+            <textarea id="message-input" rows="1" maxlength="2000" autocomplete="off"
+                      placeholder="Write a message…" disabled></textarea>
+            <div class="composer-actions">
+                <span class="composer-hint"><kbd>Enter</kbd> to send <span aria-hidden="true">·</span> <kbd>Shift Enter</kbd> for a new line</span>
+                <button id="send-btn" class="send-button" type="submit" disabled>Send <span aria-hidden="true">↗</span></button>
+            </div>
         </form>
     </main>
 
-    <aside class="assistant-panel" aria-labelledby="assistant-heading">
-        <p class="eyebrow">COMING NEXT</p>
-        <h2 id="assistant-heading">Site assistant</h2>
-        <p>The assistant will help people use the app. It will not receive room messages unless a member explicitly asks it to summarize an authorized room.</p>
-        <div class="assistant-note">
-            <strong>Local phase</strong>
-            <span>Local rooms stay private to this browser. Password-protected rooms are created only through the secure cloud service, and AI remains off until it is explicitly added.</span>
+    <aside id="context-rail" class="context-rail" aria-label="Room context">
+        <button id="mobile-context-close-btn" class="icon-button mobile-context-close" type="button" aria-label="Close room details">×</button>
+        <div class="context-tabs" role="tablist" aria-label="Room context">
+            <button class="context-tab is-active" type="button" role="tab" aria-selected="true"
+                    aria-controls="context-info" id="context-info-tab" data-context="info">Info</button>
+            <button class="context-tab" type="button" role="tab" aria-selected="false"
+                    aria-controls="context-members" id="context-members-tab" data-context="members">People</button>
+            <button class="context-tab" type="button" role="tab" aria-selected="false"
+                    aria-controls="context-assistant" id="context-assistant-tab" data-context="assistant">Assistant</button>
         </div>
+
+        <section id="context-info" class="context-pane" role="tabpanel" aria-labelledby="context-info-tab">
+            <p class="eyebrow">ROOM AT A GLANCE</p>
+            <h2 id="context-room-name">No room selected</h2>
+            <dl class="detail-list">
+                <div><dt>Access</dt><dd id="context-access">—</dd></div>
+                <div><dt>Message colors</dt><dd id="context-colors">—</dd></div>
+                <div><dt>In-room AI</dt><dd id="context-ai">—</dd></div>
+            </dl>
+            <button id="leave-room-btn" class="danger-link" type="button" hidden>Leave room</button>
+        </section>
+
+        <section id="context-members" class="context-pane" role="tabpanel" aria-labelledby="context-members-tab" hidden>
+            <div class="pane-heading">
+                <div>
+                    <p class="eyebrow">PARTICIPANTS</p>
+                    <h2>People here</h2>
+                </div>
+                <button id="refresh-members-btn" class="icon-button subtle" type="button" aria-label="Refresh members">↻</button>
+            </div>
+            <div id="context-member-list" class="member-list"></div>
+        </section>
+
+        <section id="context-assistant" class="context-pane" role="tabpanel" aria-labelledby="context-assistant-tab" hidden>
+            <p class="eyebrow">SITE ASSISTANT</p>
+            <h2>Helpful, with a boundary.</h2>
+            <p>This assistant explains the app and can summarize a room only when you explicitly request that scope.</p>
+            <div class="assistant-boundary">
+                <span class="mini-orb" aria-hidden="true">✦</span>
+                <p id="assistant-state">No AI provider is connected yet. It cannot read this room.</p>
+            </div>
+            <button id="summarize-room-btn" class="outline-button" type="button">Summarize this room</button>
+        </section>
     </aside>
 </div>
+
+<nav class="mobile-nav" aria-label="Mobile navigation">
+    <button id="mobile-rooms-btn" type="button">Rooms</button>
+    <button id="mobile-browse-btn" type="button">Discover</button>
+    <button id="mobile-create-btn" type="button">Create</button>
+    <button id="mobile-people-btn" type="button">People</button>
+    <button id="mobile-account-btn" type="button">Profile</button>
+</nav>
 
 <dialog id="room-dialog" aria-labelledby="room-dialog-title">
     <form id="room-form" method="dialog">
@@ -82,37 +185,81 @@
                 <p class="eyebrow">ROOM SETTINGS</p>
                 <h2 id="room-dialog-title">Create a chat room</h2>
             </div>
-            <button id="close-room-dialog-btn" class="icon-button" type="button" aria-label="Close room dialog">×</button>
+            <button id="close-room-dialog-btn" class="icon-button" type="button" aria-label="Close room settings">×</button>
         </div>
 
-        <label for="room-name">Room name <span class="muted">(optional)</span></label>
-        <input id="room-name" type="text" maxlength="80" autocomplete="off"
-               placeholder="A short name will be generated">
+        <p id="room-permission-note" class="permission-note" role="status" hidden></p>
 
-        <label for="room-access">Access</label>
-        <select id="room-access">
-            <option value="public">Public</option>
-            <option value="unlisted">Unlisted — link only</option>
-            <option value="password">Password protected</option>
-        </select>
+        <fieldset id="room-settings-fields">
+            <label for="room-name">Room name <span class="muted" id="room-name-optional">(optional)</span></label>
+            <input id="room-name" type="text" maxlength="80" autocomplete="off"
+                   placeholder="A short name will be generated">
+            <p class="form-help">Room names are unique across active rooms. Share the exact name for a private room.</p>
 
-        <div id="password-fields" class="password-fields" hidden>
-            <label for="room-password">Room password</label>
-            <input id="room-password" type="password" minlength="8" maxlength="128" autocomplete="new-password">
-            <p class="form-help">This password is never saved in the browser. A connected cloud service hashes and verifies it on the server.</p>
-        </div>
+            <label for="room-access">Access</label>
+            <select id="room-access">
+                <option value="public">Public — listed in Discover</option>
+                <option value="private">Private — name and password required</option>
+            </select>
 
-        <label class="checkbox-row" for="room-ai-enabled">
-            <input id="room-ai-enabled" type="checkbox">
-            <span>
-                <strong>Allow an in-room AI assistant later</strong>
-                <small>Members will be told before any room content is shared with an AI provider.</small>
-            </span>
-        </label>
+            <div id="password-fields" class="password-fields" hidden>
+                <label for="room-password">Private room password</label>
+                <input id="room-password" type="password" minlength="8" maxlength="128" autocomplete="new-password">
+                <p class="form-help">Passwords are checked only by the secure server and are never saved in this browser.</p>
+            </div>
+
+            <label class="checkbox-row" for="room-ai-enabled">
+                <input id="room-ai-enabled" type="checkbox">
+                <span>
+                    <strong>Enable AI assistant</strong>
+                    <small>This controls the room’s assistant feature. It does not add a chat participant or send history to a provider by itself.</small>
+                </span>
+            </label>
+
+            <label class="checkbox-row" for="room-colors-enabled">
+                <input id="room-colors-enabled" type="checkbox" checked>
+                <span>
+                    <strong>Allow font colors</strong>
+                    <small>On by default. A person’s selected color affects only messages they send after changing it.</small>
+                </span>
+            </label>
+        </fieldset>
+
+        <section class="settings-subsection" aria-labelledby="ai-users-heading">
+            <div class="subsection-heading">
+                <div>
+                    <p class="eyebrow">AI USERS</p>
+                    <h3 id="ai-users-heading">Chat participants</h3>
+                </div>
+            </div>
+            <p class="form-help">AI users are separate from the site assistant. Removing one disables it; its previous messages remain in history.</p>
+            <div id="room-ai-user-list" class="ai-user-list"></div>
+            <div class="inline-add">
+                <label class="sr-only" for="new-ai-user-name">AI user display name</label>
+                <input id="new-ai-user-name" type="text" maxlength="40" placeholder="Add an AI user">
+                <button id="add-ai-user-btn" class="compact-button" type="button">Add</button>
+            </div>
+        </section>
+
+        <section class="settings-subsection" aria-labelledby="settings-members-heading">
+            <div class="subsection-heading">
+                <div>
+                    <p class="eyebrow">PEOPLE & ROLES</p>
+                    <h3 id="settings-members-heading">Room members</h3>
+                </div>
+            </div>
+            <div id="room-settings-member-list" class="member-list settings-members"></div>
+        </section>
+
+        <details id="room-danger-zone" class="danger-zone">
+            <summary>Host controls</summary>
+            <p>Deleting removes this room from everyone immediately. Chat history remains archived for retention and safety.</p>
+            <button id="delete-room-btn" class="danger-button" type="button">Delete room</button>
+        </details>
 
         <p id="room-form-error" class="form-error" role="alert"></p>
         <div class="dialog-actions">
-            <button id="cancel-room-btn" class="button secondary" type="button">Cancel</button>
+            <button id="cancel-room-btn" class="button secondary" type="button">Close</button>
             <button id="save-room-btn" class="button primary" type="submit">Create room</button>
         </div>
     </form>
@@ -125,19 +272,16 @@
                 <p class="eyebrow">JOIN A ROOM</p>
                 <h2 id="join-room-dialog-title">Join a chat room</h2>
             </div>
-            <button id="close-join-room-dialog-btn" class="icon-button" type="button" aria-label="Close join room dialog">×</button>
+            <button id="close-join-room-dialog-btn" class="icon-button" type="button" aria-label="Close join dialog">×</button>
         </div>
-
-        <label for="join-room-id">Room ID</label>
-        <input id="join-room-id" type="text" maxlength="120" required autocomplete="off"
+        <label for="join-room-name">Room name</label>
+        <input id="join-room-name" type="text" maxlength="80" required autocomplete="off"
                autocapitalize="none" spellcheck="false" enterkeyhint="go"
-               placeholder="Ask the room owner for the room ID">
-        <p class="form-help">The owner can find this ID in the room header. Public and unlisted rooms can be joined with the ID.</p>
-
-        <label for="join-room-password">Room password <span class="muted">(only if required)</span></label>
+               placeholder="Enter the exact shared room name">
+        <p class="form-help">Public rooms can be joined by name. Private rooms also require their password.</p>
+        <label for="join-room-password">Private room password <span class="muted">(if required)</span></label>
         <input id="join-room-password" type="password" maxlength="128" autocomplete="current-password">
-        <p class="form-help">This password is sent only to the secure cloud service and is never saved in this browser.</p>
-
+        <p class="form-help">The server returns the same result for an unavailable room and an incorrect private password.</p>
         <p id="join-room-form-error" class="form-error" role="alert"></p>
         <div class="dialog-actions">
             <button id="cancel-join-room-btn" class="button secondary" type="button">Cancel</button>
@@ -146,7 +290,130 @@
     </form>
 </dialog>
 
+<dialog id="browse-rooms-dialog" aria-labelledby="browse-rooms-dialog-title">
+    <form id="browse-rooms-form" method="dialog">
+        <div class="dialog-heading">
+            <div>
+                <p class="eyebrow">DISCOVER</p>
+                <h2 id="browse-rooms-dialog-title">Public rooms</h2>
+            </div>
+            <button id="close-browse-rooms-dialog-btn" class="icon-button" type="button" aria-label="Close public rooms">×</button>
+        </div>
+        <label class="sr-only" for="browse-query">Search public rooms</label>
+        <input id="browse-query" type="search" maxlength="80" autocomplete="off" placeholder="Search room names">
+        <p id="browse-results-status" class="form-help" role="status">Loading public rooms…</p>
+        <div id="browse-results" class="browse-results" role="list"></div>
+        <div class="dialog-actions">
+            <button id="cancel-browse-rooms-btn" class="button secondary" type="button">Close</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog id="account-dialog" aria-labelledby="account-dialog-title">
+    <form id="account-form" method="dialog">
+        <div class="dialog-heading">
+            <div>
+                <p class="eyebrow">ACCOUNT</p>
+                <h2 id="account-dialog-title">Your account</h2>
+            </div>
+            <button id="close-account-dialog-btn" class="icon-button" type="button" aria-label="Close account options">×</button>
+        </div>
+        <div id="account-summary" class="account-summary"></div>
+
+        <section id="guest-upgrade-panel" class="account-panel">
+            <h3>Keep this chat</h3>
+            <p>Adding a sign-in method upgrades this same identity. Your Unique ID, chats, and eligible room roles stay attached.</p>
+            <label for="upgrade-email">Email address</label>
+            <input id="upgrade-email" type="email" autocomplete="email" placeholder="you@example.com">
+            <button id="upgrade-email-btn" class="button primary wide" type="button">Send confirmation email</button>
+            <button id="link-google-btn" class="google-button" type="button">Link Google to this guest</button>
+            <p class="form-help">After confirming the email link, return here to set a password. Google linking preserves this guest identity too.</p>
+        </section>
+
+        <section id="set-password-panel" class="account-panel" hidden>
+            <h3>Set your password</h3>
+            <p>Use this after your email confirmation link returns you to Relay.</p>
+            <label for="new-account-password">New password</label>
+            <input id="new-account-password" type="password" minlength="8" autocomplete="new-password">
+            <button id="set-password-btn" class="button primary wide" type="button">Save password</button>
+        </section>
+
+        <section id="sign-in-panel" class="account-panel">
+            <h3>Sign into an existing account</h3>
+            <p class="warning-copy">This switches browser identities. It does not merge this guest’s rooms or history into the other account.</p>
+            <label for="sign-in-email">Email address</label>
+            <input id="sign-in-email" type="email" autocomplete="email">
+            <label for="sign-in-password">Password</label>
+            <input id="sign-in-password" type="password" autocomplete="current-password">
+            <button id="sign-in-btn" class="button secondary wide" type="button">Sign in</button>
+            <button id="sign-in-google-btn" class="google-button" type="button">Sign in with Google</button>
+        </section>
+
+        <section id="signed-in-panel" class="account-panel" hidden>
+            <h3>Signed-in account</h3>
+            <p>You can use friends, create rooms, and hold host or moderator roles. Signing out does not delete your account.</p>
+            <button id="sign-out-btn" class="button secondary wide" type="button">Sign out</button>
+        </section>
+
+        <section id="signed-out-panel" class="account-panel" hidden>
+            <h3>Continue without an account</h3>
+            <p>A new temporary identity will be created in this browser.</p>
+            <button id="continue-guest-btn" class="button primary wide" type="button">Continue as guest</button>
+        </section>
+
+        <p id="account-form-error" class="form-error" role="alert"></p>
+        <div class="dialog-actions">
+            <button id="cancel-account-btn" class="button secondary" type="button">Close</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog id="friends-dialog" aria-labelledby="friends-dialog-title">
+    <form id="friends-form" method="dialog">
+        <div class="dialog-heading">
+            <div>
+                <p class="eyebrow">FRIENDS</p>
+                <h2 id="friends-dialog-title">Your people</h2>
+            </div>
+            <button id="close-friends-dialog-btn" class="icon-button" type="button" aria-label="Close friends">×</button>
+        </div>
+        <div id="friends-guest-note" class="permission-note" hidden>Guests can join and chat, but only signed-in accounts can use friends.</div>
+        <div id="friend-add-controls" class="inline-add">
+            <label class="sr-only" for="friend-unique-id">Friend Unique ID</label>
+            <input id="friend-unique-id" type="text" maxlength="14" placeholder="U-ABCDEF123456">
+            <button id="request-friend-btn" class="compact-button" type="button">Add friend</button>
+        </div>
+        <div id="friends-list" class="friend-list"></div>
+        <p id="friends-form-error" class="form-error" role="alert"></p>
+        <div class="dialog-actions">
+            <button id="cancel-friends-btn" class="button secondary" type="button">Close</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog id="metrics-dialog" aria-labelledby="metrics-dialog-title">
+    <form method="dialog">
+        <div class="dialog-heading">
+            <div>
+                <p class="eyebrow">PLATFORM HEALTH</p>
+                <h2 id="metrics-dialog-title">Metrics</h2>
+            </div>
+            <button id="close-metrics-dialog-btn" class="icon-button" type="button" aria-label="Close metrics">×</button>
+        </div>
+        <p id="metrics-note" class="form-help">Metrics are available only to a designated site administrator.</p>
+        <div id="metrics-grid" class="metrics-grid"></div>
+        <div class="dialog-actions">
+            <button id="cancel-metrics-btn" class="button secondary" type="button">Close</button>
+        </div>
+    </form>
+</dialog>
+
 <script src="offline_core.js"></script>
+<script>
+    // Emscripten emits the factory as a top-level variable. Keep an explicit
+    // browser-global reference so the app works in strict and embedded hosts.
+    window.createChat = typeof createChat === 'function' ? createChat : null;
+</script>
 <script src="storage.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.95.0/dist/umd/supabase.js"></script>
 <script src="cloud-config.js"></script>

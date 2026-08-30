@@ -5,15 +5,11 @@
 
     function cloudUuid() {
         if (crypto.randomUUID) return crypto.randomUUID();
-
         const values = new Uint32Array(4);
         crypto.getRandomValues(values);
         const hex = Array.from(values, (value) => value.toString(16).padStart(8, '0')).join('');
-        return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
-    }
-
-    function messageForCloudError(payload, fallback) {
-        return typeof payload?.error === 'string' ? payload.error : fallback;
+        return hex.slice(0, 8) + '-' + hex.slice(8, 12) + '-4' + hex.slice(13, 16)
+            + '-8' + hex.slice(17, 20) + '-' + hex.slice(20, 32);
     }
 
     function requestError(message, status) {
@@ -22,11 +18,30 @@
         return error;
     }
 
+    function messageForCloudError(payload, fallback) {
+        return typeof payload?.error === 'string' ? payload.error : fallback;
+    }
+
+    function authSnapshot(session, event = 'INITIAL_SESSION') {
+        const user = session?.user ?? null;
+        return {
+            event,
+            userId: user?.id ?? null,
+            isAnonymous: user?.is_anonymous !== false,
+            email: user?.email ?? null,
+            session: session ?? null
+        };
+    }
+
     class CloudChatAdapter {
         #config;
         #client = null;
         #channel = null;
+        #authSubscription = null;
+        #authListeners = new Set();
+        #session = null;
         #connected = false;
+        #clientSessionId = cloudUuid();
 
         constructor(config) {
             this.#config = config ?? {};
@@ -40,17 +55,37 @@
             return this.#connected;
         }
 
-        async connect() {
-            if (!this.isConfigured) {
-                throw new Error('Cloud chat is not configured for this build.');
+        getAuthState() {
+            return authSnapshot(this.#session);
+        }
+
+        onAuthChange(listener) {
+            if (typeof listener !== 'function') throw new Error('Auth listener must be a function.');
+            this.#authListeners.add(listener);
+            return () => this.#authListeners.delete(listener);
+        }
+
+        #publishAuth(event, session) {
+            this.#session = session ?? null;
+            this.#connected = Boolean(session);
+            const snapshot = authSnapshot(this.#session, event);
+            for (const listener of this.#authListeners) {
+                try {
+                    listener(snapshot);
+                } catch (error) {
+                    console.error('Cloud auth listener failed', error);
+                }
             }
+        }
+
+        #createClient() {
+            if (this.#client) return this.#client;
+            if (!this.isConfigured) throw new Error('Cloud chat is not configured for this build.');
 
             const createClient = window.supabase?.createClient;
-            if (typeof createClient !== 'function') {
-                throw new Error('The cloud chat library did not load.');
-            }
+            if (typeof createClient !== 'function') throw new Error('The cloud chat library did not load.');
 
-            this.#client ??= createClient(this.#config.url, this.#config.publishableKey, {
+            this.#client = createClient(this.#config.url, this.#config.publishableKey, {
                 auth: {
                     autoRefreshToken: true,
                     persistSession: true,
@@ -58,57 +93,64 @@
                 }
             });
 
-            let { data: { session }, error } = await this.#client.auth.getSession();
+            const { data } = this.#client.auth.onAuthStateChange((event, session) => {
+                // Supabase cautions that this callback should finish synchronously.
+                // The app schedules any loading/reconciliation work after receiving
+                // this small immutable snapshot.
+                this.#publishAuth(event, session);
+            });
+            this.#authSubscription = data.subscription;
+            return this.#client;
+        }
+
+        async initialize({ createGuest = true } = {}) {
+            const client = this.#createClient();
+            const { data, error } = await client.auth.getSession();
             if (error) throw error;
 
-            if (!session) {
-                const result = await this.#client.auth.signInAnonymously();
+            let session = data.session;
+            if (!session && createGuest) {
+                const result = await client.auth.signInAnonymously();
                 if (result.error || !result.data.session) {
                     throw result.error ?? new Error('A temporary cloud profile could not be created.');
                 }
                 session = result.data.session;
             }
 
-            this.#connected = true;
-            try {
-                return await this.#bootstrapWithRetry();
-            } catch (error) {
-                this.#connected = false;
-                throw error;
-            }
+            this.#publishAuth('INITIAL_SESSION', session);
+            return authSnapshot(session);
         }
 
-        async #bootstrapWithRetry() {
+        async bootstrap() {
             let lastError;
             for (let attempt = 0; attempt < 4; attempt += 1) {
                 try {
                     return await this.request('bootstrap');
                 } catch (error) {
                     lastError = error;
-                    if (!PROFILE_PREPARING.test(error instanceof Error ? error.message : String(error)) || attempt === 3) {
-                        throw error;
-                    }
+                    const message = error instanceof Error ? error.message : String(error);
+                    if (!PROFILE_PREPARING.test(message) || attempt === 3) throw error;
                     await wait(250 * (attempt + 1));
                 }
             }
-
             throw lastError ?? new Error('Cloud chat could not prepare your profile.');
         }
 
         async request(action, payload = {}) {
-            if (!this.#client) throw new Error('Cloud chat is not connected.');
-
-            const { data: { session }, error: sessionError } = await this.#client.auth.getSession();
+            const client = this.#createClient();
+            const { data, error: sessionError } = await client.auth.getSession();
+            const session = data.session;
             if (sessionError || !session) {
-                this.#connected = false;
+                this.#publishAuth('SIGNED_OUT', null);
                 throw new Error('Your cloud session has expired.');
             }
 
-            const response = await fetch(`${this.#config.url}/functions/v1/chat-api`, {
+            this.#session = session;
+            const response = await fetch(this.#config.url + '/functions/v1/chat-api', {
                 method: 'POST',
                 headers: {
                     apikey: this.#config.publishableKey,
-                    Authorization: `Bearer ${session.access_token}`,
+                    Authorization: 'Bearer ' + session.access_token,
                     'Content-Type': 'application/json'
                 },
                 body: JSON.stringify({ action, ...payload })
@@ -116,14 +158,78 @@
 
             const result = await response.json().catch(() => null);
             if (!response.ok) {
-                if (response.status === 401) this.#connected = false;
+                if (response.status === 401) this.#publishAuth('SIGNED_OUT', null);
                 throw requestError(
-                    messageForCloudError(result, `Cloud chat request failed (${response.status}).`),
+                    messageForCloudError(result, 'Cloud chat request failed (' + response.status + ').'),
                     response.status
                 );
             }
-
             return result;
+        }
+
+        async heartbeat() {
+            return this.request('heartbeat', { clientSessionId: this.#clientSessionId });
+        }
+
+        async beginEmailUpgrade(email, redirectTo = window.location.origin) {
+            const client = this.#createClient();
+            const state = this.getAuthState();
+            if (!state.userId || !state.isAnonymous) {
+                throw new Error('Only a guest profile can be upgraded this way.');
+            }
+            const { error } = await client.auth.updateUser({ email }, { emailRedirectTo: redirectTo });
+            if (error) throw error;
+            return { confirmationRequired: true };
+        }
+
+        async setPassword(password) {
+            const client = this.#createClient();
+            const state = this.getAuthState();
+            if (!state.userId || state.isAnonymous) {
+                throw new Error('Confirm your email before setting a password.');
+            }
+            const { error } = await client.auth.updateUser({ password });
+            if (error) throw error;
+            return { updated: true };
+        }
+
+        async signInWithPassword(email, password) {
+            const client = this.#createClient();
+            const { data, error } = await client.auth.signInWithPassword({ email, password });
+            if (error || !data.session) throw error ?? new Error('Could not sign in.');
+            return authSnapshot(data.session, 'SIGNED_IN');
+        }
+
+        async linkGoogleIdentity(redirectTo = window.location.origin) {
+            const client = this.#createClient();
+            const state = this.getAuthState();
+            if (!state.userId || !state.isAnonymous) {
+                throw new Error('Only a guest profile can be linked this way.');
+            }
+            const { data, error } = await client.auth.linkIdentity({
+                provider: 'google',
+                options: { redirectTo }
+            });
+            if (error) throw error;
+            return data;
+        }
+
+        async signInWithGoogle(redirectTo = window.location.origin) {
+            const client = this.#createClient();
+            const { data, error } = await client.auth.signInWithOAuth({
+                provider: 'google',
+                options: { redirectTo }
+            });
+            if (error) throw error;
+            return data;
+        }
+
+        async signOut() {
+            const client = this.#createClient();
+            await this.unsubscribe();
+            const { error } = await client.auth.signOut();
+            if (error) throw error;
+            this.#publishAuth('SIGNED_OUT', null);
         }
 
         createRoom(payload) {
@@ -145,6 +251,10 @@
             return this.request('update_profile', payload);
         }
 
+        listPublicRooms(query = '') {
+            return this.request('list_public_rooms', { query });
+        }
+
         listMessages(roomId) {
             return this.request('list_messages', { roomId });
         }
@@ -153,17 +263,88 @@
             return this.request('send_message', payload);
         }
 
-        async subscribeToRoom(roomId, onMessage) {
-            if (!this.#client) return;
-            await this.unsubscribe();
+        listRoomMembers(roomId) {
+            return this.request('list_room_members', { roomId });
+        }
 
-            this.#channel = this.#client
-                .channel(`room:${roomId}:messages`)
+        listAiUsers(roomId) {
+            return this.request('list_ai_users', { roomId });
+        }
+
+        addAiUser(payload) {
+            return this.request('add_ai_user', payload);
+        }
+
+        updateAiUser(payload) {
+            return this.request('update_ai_user', payload);
+        }
+
+        removeAiUser(payload) {
+            return this.request('remove_ai_user', payload);
+        }
+
+        listFriends() {
+            return this.request('list_friends');
+        }
+
+        requestFriend(uniqueId) {
+            return this.request('request_friend', { uniqueId });
+        }
+
+        acceptFriend(uniqueId) {
+            return this.request('accept_friend', { uniqueId });
+        }
+
+        removeFriend(uniqueId) {
+            return this.request('remove_friend', { uniqueId });
+        }
+
+        getProfile(uniqueId) {
+            return this.request('get_profile', { uniqueId });
+        }
+
+        platformMetrics() {
+            return this.request('platform_metrics');
+        }
+
+        setMemberRole(payload) {
+            return this.request('set_member_role', payload);
+        }
+
+        transferHost(payload) {
+            return this.request('transfer_host', payload);
+        }
+
+        removeMember(payload) {
+            return this.request('remove_member', payload);
+        }
+
+        banMember(payload) {
+            return this.request('ban_member', payload);
+        }
+
+        unbanMember(payload) {
+            return this.request('unban_member', payload);
+        }
+
+        leaveRoom(roomId) {
+            return this.request('leave_room', { roomId });
+        }
+
+        deleteRoom(roomId) {
+            return this.request('delete_room', { roomId });
+        }
+
+        async subscribeToRoom(roomId, onMessage) {
+            const client = this.#createClient();
+            await this.unsubscribe();
+            this.#channel = client
+                .channel('room:' + roomId + ':messages')
                 .on('postgres_changes', {
                     event: 'INSERT',
                     schema: 'public',
                     table: 'message_events',
-                    filter: `room_id=eq.${roomId}`
+                    filter: 'room_id=eq.' + roomId
                 }, (payload) => onMessage(payload.new))
                 .subscribe();
         }
@@ -172,6 +353,13 @@
             if (!this.#channel || !this.#client) return;
             await this.#client.removeChannel(this.#channel);
             this.#channel = null;
+        }
+
+        async dispose() {
+            await this.unsubscribe();
+            this.#authSubscription?.unsubscribe();
+            this.#authSubscription = null;
+            this.#authListeners.clear();
         }
     }
 

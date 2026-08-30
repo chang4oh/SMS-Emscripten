@@ -35,7 +35,13 @@ function allowedOrigin(origin: string | null) {
     return origin;
   }
 
-  if (origin === 'https://online-chat.vercel.app' || origin === 'https://online-chat-green.vercel.app' || origin === 'https://online-chat-chang4ohs-projects.vercel.app') {
+  if (
+    origin === 'https://online-chat.vercel.app'
+    || origin === 'https://online-chat-green.vercel.app'
+    || origin === 'https://online-chat-chang4ohs-projects.vercel.app'
+    || origin === 'https://autonomycodelabs.com'
+    || origin === 'https://www.autonomycodelabs.com'
+  ) {
     return origin;
   }
 
