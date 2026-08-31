@@ -1123,6 +1123,40 @@ kbd { color: #b5bac1; background: #232428; border-color: rgba(255, 255, 255, .08
 .assistant-form input::placeholder { color: #80848e; }
 .assistant-form .compact-button { min-height: 34px; }
 
+.profile-trigger {
+    min-width: 0;
+    padding: 0;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+}
+.profile-trigger:hover, .profile-trigger:focus-visible { color: #fff; text-decoration: underline; text-underline-offset: 3px; }
+.message-author.profile-trigger { display: inline; }
+.user-profile-card {
+    display: grid;
+    gap: 14px;
+    padding: 14px;
+    color: #dbdee1;
+    background: #2b2d31;
+    border: 1px solid rgba(255, 255, 255, .07);
+    border-radius: 7px;
+}
+.user-profile-heading { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.avatar.large { width: 50px; height: 50px; font-size: .95rem; }
+.user-profile-heading h3 { margin: 0 0 4px; overflow: hidden; color: #f2f3f5; font-size: 1rem; text-overflow: ellipsis; white-space: nowrap; }
+.user-profile-heading .identity-value { max-width: 100%; color: #cbd3ff; font-size: .67rem; }
+.user-profile-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin: 0; }
+.user-profile-details div { min-width: 0; padding: 9px; background: #24262b; border-radius: 5px; }
+.user-profile-details dt { margin-bottom: 4px; color: #949ba4; font-size: .59rem; font-weight: 750; letter-spacing: .06em; text-transform: uppercase; }
+.user-profile-details dd { margin: 0; overflow: hidden; color: #dbdee1; font-size: .71rem; text-overflow: ellipsis; white-space: nowrap; }
+.user-profile-details div:last-child { grid-column: span 2; }
+.user-profile-aliases { padding-top: 2px; border-top: 1px solid rgba(255, 255, 255, .07); }
+.user-profile-aliases .eyebrow { margin: 12px 0 7px; }
+.user-profile-aliases ul { display: grid; gap: 5px; margin: 0; padding-left: 17px; color: #c5cce8; font-size: .7rem; }
+
 dialog {
     width: min(620px, calc(100vw - 28px));
     color: #f2f3f5;
@@ -1242,6 +1276,8 @@ dialog input, dialog select { min-height: 38px; }
     .composer-actions { min-height: 23px; }
     .assistant-form { grid-template-columns: minmax(0, 1fr); }
     .assistant-form .compact-button { width: 100%; }
+    .user-profile-details { grid-template-columns: minmax(0, 1fr); }
+    .user-profile-details div:last-child { grid-column: auto; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -222,10 +222,10 @@ function publicProfile(profile: Row, includePrivateOptions = false) {
   const result: Row = {
     unique_id: profile.unique_id,
     display_name: profile.display_name,
+    account_kind: profile.account_kind === 'registered' ? 'registered' : 'guest',
   };
 
   if (includePrivateOptions) {
-    result.account_kind = profile.account_kind === 'registered' ? 'registered' : 'guest';
     result.profile_visibility = profile.profile_visibility;
     result.show_created_at = profile.show_created_at;
     result.show_aliases = profile.show_aliases;

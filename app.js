@@ -125,6 +125,20 @@
         accountFormError: document.getElementById('account-form-error'),
         closeAccountDialogButton: document.getElementById('close-account-dialog-btn'),
         cancelAccountButton: document.getElementById('cancel-account-btn'),
+        userProfileDialog: document.getElementById('user-profile-dialog'),
+        userProfileAvatar: document.getElementById('user-profile-avatar'),
+        userProfileName: document.getElementById('user-profile-name'),
+        userProfileUniqueId: document.getElementById('user-profile-unique-id'),
+        userProfileAccountKind: document.getElementById('user-profile-account-kind'),
+        userProfileCreated: document.getElementById('user-profile-created'),
+        userProfileRegistered: document.getElementById('user-profile-registered'),
+        userProfileAliasesSection: document.getElementById('user-profile-aliases-section'),
+        userProfileAliases: document.getElementById('user-profile-aliases'),
+        userProfileNote: document.getElementById('user-profile-note'),
+        userProfileFriendActionButton: document.getElementById('user-profile-friend-action-btn'),
+        userProfileFormError: document.getElementById('user-profile-form-error'),
+        closeUserProfileDialogButton: document.getElementById('close-user-profile-dialog-btn'),
+        cancelUserProfileButton: document.getElementById('cancel-user-profile-btn'),
         friendsDialog: document.getElementById('friends-dialog'),
         friendsGuestNote: document.getElementById('friends-guest-note'),
         friendAddControls: document.getElementById('friend-add-controls'),
@@ -162,6 +176,8 @@
         passwordRecoveryVisible: false,
         accountPasswordSetupRequested: false,
         assistantResponse: null,
+        viewedProfile: null,
+        userProfileRequestId: 0,
         isSiteAdmin: false,
         context: 'info',
         members: [],
@@ -782,8 +798,17 @@
 
             const head = document.createElement('div');
             head.className = 'message-head';
-            const author = document.createElement('span');
-            author.className = 'message-author';
+            const canOpenProfile = isCloudUniqueId(message.authorId);
+            const author = document.createElement(canOpenProfile ? 'button' : 'span');
+            author.className = 'message-author' + (canOpenProfile ? ' profile-trigger' : '');
+            if (canOpenProfile) {
+                author.type = 'button';
+                author.title = 'View ' + message.authorDisplayName + "'s profile";
+                author.addEventListener('click', () => void openUserProfile(message.authorId, {
+                    displayName: message.authorDisplayName,
+                    accountKind: message.authorAccountKind
+                }));
+            }
             author.textContent = displayNameWithGuestLabel(message.authorDisplayName, message.authorAccountKind);
             const unique = document.createElement('span');
             unique.className = 'message-unique';
@@ -998,13 +1023,179 @@
         dom.assistantInput.value = '';
     }
 
+    function isCloudUniqueId(value) {
+        return /^U-[0-9A-F]{12}$/i.test(String(value ?? ''));
+    }
+
+    function friendRelationFor(uniqueId) {
+        return state.friends.find((friend) => friend.unique_id === uniqueId) ?? null;
+    }
+
+    function renderUserProfile() {
+        const profile = state.viewedProfile;
+        if (!profile) return;
+        const displayName = profile.display_name ?? profile.displayName ?? 'Unknown user';
+        const accountKind = profile.account_kind ?? profile.accountKind ?? 'guest';
+        const uniqueId = profile.unique_id ?? profile.uniqueId ?? '—';
+        dom.userProfileAvatar.textContent = avatarInitials(displayName);
+        dom.userProfileName.textContent = displayNameWithGuestLabel(displayName, accountKind);
+        dom.userProfileUniqueId.textContent = uniqueId;
+        dom.userProfileUniqueId.disabled = !isCloudUniqueId(uniqueId);
+        dom.userProfileAccountKind.textContent = profile.loading
+            ? 'Loading…'
+            : (accountKind === 'registered' ? 'Signed-in account' : 'Guest account');
+        dom.userProfileCreated.textContent = profile.loading
+            ? 'Loading…'
+            : (profile.created_at ? formatDate(profile.created_at, true) : 'Not shared');
+        dom.userProfileRegistered.textContent = profile.loading
+            ? 'Loading…'
+            : (profile.registered_at
+                ? formatDate(profile.registered_at, true)
+                : (accountKind === 'guest' ? 'Guest identity' : 'Not shared'));
+
+        dom.userProfileAliases.replaceChildren();
+        const aliases = Array.isArray(profile.aliases) ? profile.aliases : [];
+        dom.userProfileAliasesSection.hidden = profile.loading || !aliases.length;
+        for (const alias of aliases) {
+            const item = document.createElement('li');
+            const when = alias.changed_at ? ' · changed ' + formatDate(alias.changed_at, true) : '';
+            item.textContent = alias.display_name + when;
+            dom.userProfileAliases.appendChild(item);
+        }
+
+        dom.userProfileFormError.textContent = profile.error || profile.actionError || '';
+        dom.userProfileNote.textContent = profile.loading
+            ? 'Looking up the profile…'
+            : (profile.error
+                ? 'This profile is unavailable or is private.'
+                : (aliases.length
+                    ? 'Previous display names are shown above when this profile allows it.'
+                    : 'No public previous display names are available.'));
+
+        const isSelf = uniqueId === state.profile?.uniqueId;
+        const relation = friendRelationFor(uniqueId);
+        const canUseFriends = isRegistered() && !isSelf && accountKind === 'registered' && !profile.loading && !profile.error;
+        const action = canUseFriends
+            ? (relation?.status === 'accepted'
+                ? { kind: 'remove', label: 'Remove friend', style: 'secondary' }
+                : (relation?.direction === 'incoming'
+                    ? { kind: 'accept', label: 'Accept friend', style: 'primary' }
+                    : (relation?.direction === 'outgoing'
+                        ? { kind: 'pending', label: 'Friend request sent', style: 'secondary' }
+                        : { kind: 'request', label: 'Add friend', style: 'primary' })))
+            : null;
+        dom.userProfileFriendActionButton.hidden = !action;
+        if (action) {
+            dom.userProfileFriendActionButton.textContent = action.label;
+            dom.userProfileFriendActionButton.dataset.action = action.kind;
+            dom.userProfileFriendActionButton.className = 'button ' + action.style + ' wide';
+            dom.userProfileFriendActionButton.disabled = action.kind === 'pending';
+        }
+    }
+
+    async function openUserProfile(uniqueId, fallback = {}) {
+        const normalizedUniqueId = String(uniqueId ?? '').trim().toUpperCase();
+        if (!isCloudUniqueId(normalizedUniqueId)) return;
+        if (!state.cloudReady) {
+            setStatus('Connect to cloud chat before opening a profile.', true);
+            return;
+        }
+        const requestId = ++state.userProfileRequestId;
+        state.viewedProfile = {
+            unique_id: normalizedUniqueId,
+            display_name: fallback.displayName ?? fallback.display_name ?? 'Loading profile…',
+            account_kind: fallback.accountKind ?? fallback.account_kind ?? 'guest',
+            aliases: [],
+            loading: true,
+            error: '',
+            actionError: ''
+        };
+        renderUserProfile();
+        if (!dom.userProfileDialog.open) dom.userProfileDialog.showModal();
+
+        try {
+            const [result, friends] = await Promise.all([
+                state.cloud.getProfile(normalizedUniqueId),
+                isRegistered() ? state.cloud.listFriends().catch(() => null) : Promise.resolve(null)
+            ]);
+            if (requestId !== state.userProfileRequestId) return;
+            if (friends?.friends) state.friends = friends.friends;
+            const profile = result?.profile;
+            if (!profile) throw new Error('That profile could not be found.');
+            state.viewedProfile = {
+                ...fallback,
+                ...profile,
+                account_kind: profile.account_kind ?? fallback.accountKind ?? fallback.account_kind ?? 'guest',
+                loading: false,
+                error: '',
+                actionError: ''
+            };
+            renderUserProfile();
+        } catch (error) {
+            if (requestId !== state.userProfileRequestId) return;
+            state.viewedProfile = {
+                ...state.viewedProfile,
+                loading: false,
+                error: messageForError(error)
+            };
+            renderUserProfile();
+        }
+    }
+
+    function closeUserProfileDialog() {
+        state.userProfileRequestId += 1;
+        if (dom.userProfileDialog.open) dom.userProfileDialog.close();
+        state.viewedProfile = null;
+    }
+
+    async function copyViewedProfileUniqueId() {
+        const uniqueId = state.viewedProfile?.unique_id ?? state.viewedProfile?.uniqueId;
+        if (!isCloudUniqueId(uniqueId)) return;
+        try {
+            await navigator.clipboard.writeText(uniqueId);
+            dom.userProfileNote.textContent = 'Unique ID copied.';
+        } catch {
+            dom.userProfileFormError.textContent = 'Could not copy the Unique ID automatically.';
+        }
+    }
+
+    async function changeViewedProfileFriendship() {
+        const uniqueId = state.viewedProfile?.unique_id ?? state.viewedProfile?.uniqueId;
+        const action = dom.userProfileFriendActionButton.dataset.action;
+        if (!isRegistered() || !isCloudUniqueId(uniqueId) || action === 'pending') return;
+        dom.userProfileFriendActionButton.disabled = true;
+        dom.userProfileFormError.textContent = '';
+        state.viewedProfile = { ...state.viewedProfile, actionError: '' };
+        try {
+            if (action === 'request') await state.cloud.requestFriend(uniqueId);
+            else if (action === 'accept') await state.cloud.acceptFriend(uniqueId);
+            else if (action === 'remove') await state.cloud.removeFriend(uniqueId);
+            const result = await state.cloud.listFriends();
+            state.friends = result.friends ?? [];
+            state.viewedProfile = { ...state.viewedProfile, actionError: '' };
+            renderUserProfile();
+        } catch (error) {
+            state.viewedProfile = { ...state.viewedProfile, actionError: messageForError(error) };
+            renderUserProfile();
+        }
+    }
+
     function memberRow(member, room, inSettings = false) {
         const row = document.createElement('div');
         row.className = 'member-row';
         const identity = document.createElement('div');
         identity.className = 'member-identity';
-        const name = document.createElement('span');
-        name.className = 'member-name';
+        const canOpenProfile = isCloudUniqueId(member.unique_id);
+        const name = document.createElement(canOpenProfile ? 'button' : 'span');
+        name.className = 'member-name' + (canOpenProfile ? ' profile-trigger' : '');
+        if (canOpenProfile) {
+            name.type = 'button';
+            name.title = 'View ' + member.display_name + "'s profile";
+            name.addEventListener('click', () => void openUserProfile(member.unique_id, {
+                displayName: member.display_name,
+                accountKind: member.account_kind
+            }));
+        }
         name.textContent = displayNameWithGuestLabel(member.display_name, member.account_kind);
         const id = document.createElement('span');
         id.className = 'member-id';
@@ -2129,8 +2320,14 @@
             row.className = 'friend-row';
             const identity = document.createElement('div');
             identity.className = 'friend-identity';
-            const name = document.createElement('span');
-            name.className = 'friend-name';
+            const name = document.createElement('button');
+            name.type = 'button';
+            name.className = 'friend-name profile-trigger';
+            name.title = 'View ' + friend.display_name + "'s profile";
+            name.addEventListener('click', () => void openUserProfile(friend.unique_id, {
+                displayName: friend.display_name,
+                accountKind: 'registered'
+            }));
             name.textContent = friend.display_name;
             const id = document.createElement('span');
             id.className = 'friend-id';
@@ -2454,6 +2651,16 @@
         dom.hidePasswordRecoveryButton.addEventListener('click', hidePasswordRecovery);
         dom.signOutButton.addEventListener('click', () => void signOut());
         dom.continueGuestButton.addEventListener('click', () => void continueAsGuest());
+
+        dom.closeUserProfileDialogButton.addEventListener('click', closeUserProfileDialog);
+        dom.cancelUserProfileButton.addEventListener('click', closeUserProfileDialog);
+        dom.userProfileUniqueId.addEventListener('click', () => void copyViewedProfileUniqueId());
+        dom.userProfileFriendActionButton.addEventListener('click', () => void changeViewedProfileFriendship());
+        dom.userProfileDialog.querySelector('form').addEventListener('submit', (event) => event?.preventDefault?.());
+        dom.userProfileDialog.addEventListener('close', () => {
+            state.userProfileRequestId += 1;
+            state.viewedProfile = null;
+        });
 
         dom.closeFriendsDialogButton.addEventListener('click', () => dom.friendsDialog.close());
         dom.cancelFriendsButton.addEventListener('click', () => dom.friendsDialog.close());
