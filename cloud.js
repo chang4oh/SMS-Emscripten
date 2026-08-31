@@ -1,5 +1,7 @@
 (() => {
     const PROFILE_PREPARING = /account profile is still being prepared/i;
+    const MANUAL_LINKING_DISABLED = /manual\s+link/i;
+    const REALTIME_READY_TIMEOUT_MS = 12_000;
 
     const wait = (milliseconds) => new Promise((resolve) => window.setTimeout(resolve, milliseconds));
 
@@ -22,13 +24,21 @@
         return typeof payload?.error === 'string' ? payload.error : fallback;
     }
 
-    function authSnapshot(session, event = 'INITIAL_SESSION') {
+    function accountLinkingError(error) {
+        if (MANUAL_LINKING_DISABLED.test(String(error?.message ?? error ?? ''))) {
+            return new Error('Account conversion is not enabled yet. Turn on Manual Linking in Supabase Auth, then try again.');
+        }
+        return error;
+    }
+
+    function authSnapshot(session, event = 'INITIAL_SESSION', isPasswordRecovery = false) {
         const user = session?.user ?? null;
         return {
             event,
             userId: user?.id ?? null,
             isAnonymous: user?.is_anonymous !== false,
             email: user?.email ?? null,
+            isPasswordRecovery,
             session: session ?? null
         };
     }
@@ -41,6 +51,7 @@
         #authListeners = new Set();
         #session = null;
         #connected = false;
+        #passwordRecovery = false;
         #clientSessionId = cloudUuid();
 
         constructor(config) {
@@ -56,7 +67,7 @@
         }
 
         getAuthState() {
-            return authSnapshot(this.#session);
+            return authSnapshot(this.#session, 'INITIAL_SESSION', this.#passwordRecovery);
         }
 
         onAuthChange(listener) {
@@ -66,9 +77,16 @@
         }
 
         #publishAuth(event, session) {
+            if (event === 'PASSWORD_RECOVERY') this.#passwordRecovery = true;
+            // Supabase can emit SIGNED_IN again while a recovery session is being
+            // restored. Keep the recovery state latched until the password change
+            // succeeds (which emits USER_UPDATED) or the user signs out.
+            if (event === 'SIGNED_OUT' || event === 'USER_UPDATED') {
+                this.#passwordRecovery = false;
+            }
             this.#session = session ?? null;
             this.#connected = Boolean(session);
-            const snapshot = authSnapshot(this.#session, event);
+            const snapshot = authSnapshot(this.#session, event, this.#passwordRecovery);
             for (const listener of this.#authListeners) {
                 try {
                     listener(snapshot);
@@ -118,7 +136,7 @@
             }
 
             this.#publishAuth('INITIAL_SESSION', session);
-            return authSnapshot(session);
+            return authSnapshot(session, 'INITIAL_SESSION', this.#passwordRecovery);
         }
 
         async bootstrap() {
@@ -178,7 +196,7 @@
                 throw new Error('Only a guest profile can be upgraded this way.');
             }
             const { error } = await client.auth.updateUser({ email }, { emailRedirectTo: redirectTo });
-            if (error) throw error;
+            if (error) throw accountLinkingError(error);
             return { confirmationRequired: true };
         }
 
@@ -190,7 +208,15 @@
             }
             const { error } = await client.auth.updateUser({ password });
             if (error) throw error;
+            this.#passwordRecovery = false;
             return { updated: true };
+        }
+
+        async requestPasswordReset(email, redirectTo = window.location.origin) {
+            const client = this.#createClient();
+            const { error } = await client.auth.resetPasswordForEmail(email, { redirectTo });
+            if (error) throw error;
+            return { requested: true };
         }
 
         async signInWithPassword(email, password) {
@@ -210,7 +236,7 @@
                 provider: 'google',
                 options: { redirectTo }
             });
-            if (error) throw error;
+            if (error) throw accountLinkingError(error);
             return data;
         }
 
@@ -255,8 +281,11 @@
             return this.request('list_public_rooms', { query });
         }
 
-        listMessages(roomId) {
-            return this.request('list_messages', { roomId });
+        listMessages(roomId, before = null) {
+            return this.request('list_messages', {
+                roomId,
+                ...(before ? { before } : {})
+            });
         }
 
         sendMessage(payload) {
@@ -337,22 +366,56 @@
 
         async subscribeToRoom(roomId, onMessage) {
             const client = this.#createClient();
+            if (typeof onMessage !== 'function') throw new Error('A room message listener is required.');
             await this.unsubscribe();
-            this.#channel = client
+            const channel = client
                 .channel('room:' + roomId + ':messages')
                 .on('postgres_changes', {
                     event: 'INSERT',
                     schema: 'public',
                     table: 'message_events',
                     filter: 'room_id=eq.' + roomId
-                }, (payload) => onMessage(payload.new))
-                .subscribe();
+                }, (payload) => {
+                    try {
+                        onMessage(payload.new);
+                    } catch (error) {
+                        console.error('Cloud room message listener failed', error);
+                    }
+                });
+            this.#channel = channel;
+            try {
+                await new Promise((resolve, reject) => {
+                    let settled = false;
+                    const finish = (callback, value) => {
+                        if (settled) return;
+                        settled = true;
+                        window.clearTimeout(timeout);
+                        callback(value);
+                    };
+                    const timeout = window.setTimeout(() => {
+                        finish(reject, new Error('Live room updates took too long to connect.'));
+                    }, REALTIME_READY_TIMEOUT_MS);
+
+                    channel.subscribe((status) => {
+                        if (status === 'SUBSCRIBED') {
+                            finish(resolve);
+                        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+                            finish(reject, new Error('Live room updates could not connect (' + String(status).toLowerCase() + ').'));
+                        }
+                    });
+                });
+            } catch (error) {
+                if (this.#channel === channel) this.#channel = null;
+                await client.removeChannel(channel).catch(() => {});
+                throw error;
+            }
         }
 
         async unsubscribe() {
             if (!this.#channel || !this.#client) return;
-            await this.#client.removeChannel(this.#channel);
+            const channel = this.#channel;
             this.#channel = null;
+            await this.#client.removeChannel(channel);
         }
 
         async dispose() {

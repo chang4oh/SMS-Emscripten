@@ -209,6 +209,14 @@
             await transactionResult(transaction);
         }
 
+        async saveMessages(messages) {
+            if (!Array.isArray(messages) || !messages.length) return;
+            const transaction = this.#requireDatabase().transaction('messages', 'readwrite');
+            const store = transaction.objectStore('messages');
+            for (const message of messages) store.put(message);
+            await transactionResult(transaction);
+        }
+
         async saveRoomAndOutbox(room, outboxItem) {
             const transaction = this.#requireDatabase().transaction(['rooms', 'outbox'], 'readwrite');
             transaction.objectStore('rooms').put(room);

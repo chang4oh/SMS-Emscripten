@@ -321,20 +321,22 @@
         <div id="account-summary" class="account-summary"></div>
 
         <section id="guest-upgrade-panel" class="account-panel">
-            <h3>Keep this chat</h3>
-            <p>Adding a sign-in method upgrades this same identity. Your Unique ID, chats, and eligible room roles stay attached.</p>
+            <h3>Create an account</h3>
+            <p>Confirming an email upgrades this same identity. Your Unique ID, chats, and eligible room roles stay attached.</p>
             <label for="upgrade-email">Email address</label>
             <input id="upgrade-email" type="email" autocomplete="email" placeholder="you@example.com">
             <button id="upgrade-email-btn" class="button primary wide" type="button">Send confirmation email</button>
             <button id="link-google-btn" class="google-button" type="button">Link Google to this guest</button>
-            <p class="form-help">After confirming the email link, return here to set a password. Google linking preserves this guest identity too.</p>
+            <p class="form-help">First confirm the email link, then return here to set a password. Google linking preserves this guest identity too.</p>
         </section>
 
         <section id="set-password-panel" class="account-panel" hidden>
-            <h3>Set your password</h3>
-            <p>Use this after your email confirmation link returns you to Relay.</p>
+            <h3>Set or reset your password</h3>
+            <p>Use this after your email confirmation or recovery link returns you to Relay.</p>
             <label for="new-account-password">New password</label>
             <input id="new-account-password" type="password" minlength="8" autocomplete="new-password">
+            <label for="confirm-account-password">Confirm new password</label>
+            <input id="confirm-account-password" type="password" minlength="8" autocomplete="new-password">
             <button id="set-password-btn" class="button primary wide" type="button">Save password</button>
         </section>
 
@@ -347,6 +349,16 @@
             <input id="sign-in-password" type="password" autocomplete="current-password">
             <button id="sign-in-btn" class="button secondary wide" type="button">Sign in</button>
             <button id="sign-in-google-btn" class="google-button" type="button">Sign in with Google</button>
+            <button id="show-password-recovery-btn" class="button secondary wide" type="button">Forgot password?</button>
+        </section>
+
+        <section id="password-recovery-panel" class="account-panel" hidden>
+            <h3>Reset your password</h3>
+            <p>Enter the email address for your Relay account. If an account exists, we’ll send a recovery link.</p>
+            <label for="password-recovery-email">Email address</label>
+            <input id="password-recovery-email" type="email" autocomplete="email" placeholder="you@example.com">
+            <button id="send-password-recovery-btn" class="button primary wide" type="button">Send recovery link</button>
+            <button id="hide-password-recovery-btn" class="button secondary wide" type="button">Back to sign in</button>
         </section>
 
         <section id="signed-in-panel" class="account-panel" hidden>

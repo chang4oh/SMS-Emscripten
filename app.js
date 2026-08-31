@@ -1,6 +1,12 @@
 (() => {
     const LEGACY_STORAGE_KEY = 'emscripten-chat.messages.v1';
     const MAX_LEGACY_MESSAGES = 500;
+    // The API returns 200 messages per page. This protects the browser from a
+    // malformed cursor while still allowing a practical full room history.
+    const MAX_HISTORY_PAGES = 5000;
+    const HISTORY_CURSOR_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
+    const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    const PENDING_ACCOUNT_PASSWORD_KEY = 'relay.pending-account-password.v1';
 
     const dom = {
         profileAvatar: document.getElementById('profile-avatar'),
@@ -96,12 +102,18 @@
         linkGoogleButton: document.getElementById('link-google-btn'),
         setPasswordPanel: document.getElementById('set-password-panel'),
         newAccountPassword: document.getElementById('new-account-password'),
+        confirmAccountPassword: document.getElementById('confirm-account-password'),
         setPasswordButton: document.getElementById('set-password-btn'),
         signInPanel: document.getElementById('sign-in-panel'),
         signInEmail: document.getElementById('sign-in-email'),
         signInPassword: document.getElementById('sign-in-password'),
         signInButton: document.getElementById('sign-in-btn'),
         signInGoogleButton: document.getElementById('sign-in-google-btn'),
+        showPasswordRecoveryButton: document.getElementById('show-password-recovery-btn'),
+        passwordRecoveryPanel: document.getElementById('password-recovery-panel'),
+        passwordRecoveryEmail: document.getElementById('password-recovery-email'),
+        sendPasswordRecoveryButton: document.getElementById('send-password-recovery-btn'),
+        hidePasswordRecoveryButton: document.getElementById('hide-password-recovery-btn'),
         signedInPanel: document.getElementById('signed-in-panel'),
         signOutButton: document.getElementById('sign-out-btn'),
         signedOutPanel: document.getElementById('signed-out-panel'),
@@ -137,9 +149,14 @@
         cloud: null,
         cloudReady: false,
         cloudSubscriptionRoomId: null,
-        auth: { userId: null, isAnonymous: true, email: null, ready: false },
+        liveUpdatesUnavailable: false,
+        auth: { userId: null, isAnonymous: true, email: null, isPasswordRecovery: false, ready: false },
         authEpoch: 0,
+        roomLoadGeneration: 0,
+        historyAccumulator: null,
         authReconcilePromise: Promise.resolve(),
+        passwordRecoveryVisible: false,
+        accountPasswordSetupRequested: false,
         isSiteAdmin: false,
         context: 'info',
         members: [],
@@ -184,6 +201,14 @@
         const bytes = new TextEncoder().encode(password).length;
         if (password.length < 8 || password.length > 128 || bytes > 72) {
             return 'Room passwords need 8 to 128 characters and may not exceed 72 UTF-8 bytes.';
+        }
+        return '';
+    }
+
+    function accountPasswordError(password) {
+        const bytes = new TextEncoder().encode(password).length;
+        if (password.length < 8 || bytes > 72) {
+            return 'Use 8 or more characters and no more than 72 UTF-8 bytes for your password.';
         }
         return '';
     }
@@ -256,6 +281,75 @@
         return Boolean(state.auth.userId && !state.auth.isAnonymous);
     }
 
+    function accountPasswordRedirectUrl() {
+        const url = new URL(window.location.href);
+        url.searchParams.set('account', 'set-password');
+        return url.toString();
+    }
+
+    function accountPasswordMarkerPresent() {
+        return new URL(window.location.href).searchParams.get('account') === 'set-password';
+    }
+
+    function removeAccountPasswordMarker() {
+        const url = new URL(window.location.href);
+        if (url.searchParams.get('account') !== 'set-password') return;
+        url.searchParams.delete('account');
+        window.history.replaceState({}, document.title, url.toString());
+    }
+
+    function rememberPendingAccountPassword(userId) {
+        try {
+            if (userId) window.sessionStorage.setItem(PENDING_ACCOUNT_PASSWORD_KEY, userId);
+        } catch {
+            // The redirect marker still carries this non-sensitive UI hint when
+            // browser storage is unavailable.
+        }
+    }
+
+    function pendingAccountPasswordFor(userId) {
+        try {
+            return Boolean(userId && window.sessionStorage.getItem(PENDING_ACCOUNT_PASSWORD_KEY) === userId);
+        } catch {
+            return false;
+        }
+    }
+
+    function clearPendingAccountPassword() {
+        state.accountPasswordSetupRequested = false;
+        try {
+            window.sessionStorage.removeItem(PENDING_ACCOUNT_PASSWORD_KEY);
+        } catch {
+            // Nothing else is required when storage is unavailable.
+        }
+        removeAccountPasswordMarker();
+    }
+
+    function confirmGuestIdentitySwitch(action) {
+        if (!isGuest()) return true;
+        const identity = state.profile?.uniqueId ?? 'this guest identity';
+        return window.confirm(
+            action + ' will switch away from ' + identity + '. Its rooms and messages stay with that guest identity and will not merge into another account. Continue?'
+        );
+    }
+
+    function isGuestAccount(accountKind) {
+        return accountKind === 'guest';
+    }
+
+    function displayNameWithGuestLabel(displayName, accountKind) {
+        return String(displayName ?? 'Unknown user') + (isGuestAccount(accountKind) ? ' (guest)' : '');
+    }
+
+    function avatarInitials(displayName) {
+        const words = String(displayName ?? '')
+            .trim()
+            .split(/\s+/)
+            .filter(Boolean);
+        const initials = words.slice(0, 2).map((word) => word.slice(0, 1)).join('');
+        return (initials || '?').toLocaleUpperCase();
+    }
+
     function setMessages(messages) {
         state.messagesByRoom = new Map();
         for (const message of messages) {
@@ -263,6 +357,87 @@
             list.push(message);
             state.messagesByRoom.set(message.roomId, list);
         }
+        for (const [roomId, roomMessages] of state.messagesByRoom) {
+            state.messagesByRoom.set(roomId, roomMessages.sort(compareMessages));
+        }
+    }
+
+    function compareMessages(left, right) {
+        const leftTimestamp = String(left?.serverCreatedAt ?? left?.clientCreatedAt ?? '');
+        const rightTimestamp = String(right?.serverCreatedAt ?? right?.clientCreatedAt ?? '');
+        const leftTime = Date.parse(leftTimestamp);
+        const rightTime = Date.parse(rightTimestamp);
+        if (Number.isFinite(leftTime) && Number.isFinite(rightTime) && leftTime !== rightTime) {
+            return leftTime - rightTime;
+        }
+        const timestampOrder = leftTimestamp.localeCompare(rightTimestamp);
+        if (timestampOrder) return timestampOrder;
+        const leftId = String(left?.remoteId ?? left?.id ?? '');
+        const rightId = String(right?.remoteId ?? right?.id ?? '');
+        return leftId.localeCompare(rightId);
+    }
+
+    function createMessageLookup(messages) {
+        const lookup = {
+            byId: new Map(),
+            byRemoteId: new Map(),
+            byClientMessageId: new Map()
+        };
+        for (const message of messages) addMessageToLookup(lookup, message);
+        return lookup;
+    }
+
+    function addMessageToLookup(lookup, message) {
+        if (!message) return;
+        if (message.id) lookup.byId.set(message.id, message);
+        if (message.remoteId) lookup.byRemoteId.set(message.remoteId, message);
+        if (message.clientMessageId) lookup.byClientMessageId.set(message.clientMessageId, message);
+    }
+
+    function currentHistoryAccumulator(roomId) {
+        const accumulator = state.historyAccumulator;
+        return accumulator?.roomId === roomId ? accumulator : null;
+    }
+
+    function createHistoryAccumulator(roomId) {
+        const existing = getMessages(roomId);
+        return {
+            roomId,
+            lookup: createMessageLookup(existing),
+            messagesById: new Map(existing.map((message) => [message.id, message]))
+        };
+    }
+
+    function addMessageToHistoryAccumulator(accumulator, message) {
+        if (!accumulator || !message) return;
+        accumulator.messagesById.set(message.id, message);
+        addMessageToLookup(accumulator.lookup, message);
+    }
+
+    function commitHistoryAccumulator(accumulator) {
+        if (state.historyAccumulator !== accumulator) return;
+        state.messagesByRoom.set(
+            accumulator.roomId,
+            Array.from(accumulator.messagesById.values()).sort(compareMessages)
+        );
+    }
+
+    function releaseHistoryAccumulator(accumulator, commit = false) {
+        if (state.historyAccumulator !== accumulator) return;
+        if (commit) commitHistoryAccumulator(accumulator);
+        state.historyAccumulator = null;
+    }
+
+    function existingMessageForRemote(lookup, remote) {
+        if (typeof remote?.id === 'string') {
+            const byRemoteId = lookup.byRemoteId.get(remote.id);
+            if (byRemoteId) return byRemoteId;
+        }
+        if (typeof remote?.client_message_id === 'string') {
+            const byClientMessageId = lookup.byClientMessageId.get(remote.client_message_id);
+            if (byClientMessageId) return byClientMessageId;
+        }
+        return null;
     }
 
     function replaceRoom(room) {
@@ -279,8 +454,9 @@
             || (message.clientMessageId && candidate.clientMessageId === message.clientMessageId));
         if (index >= 0) messages[index] = message;
         else messages.push(message);
-        messages.sort((left, right) => String(left.clientCreatedAt).localeCompare(String(right.clientCreatedAt)));
+        messages.sort(compareMessages);
         state.messagesByRoom.set(message.roomId, messages);
+        addMessageToHistoryAccumulator(currentHistoryAccumulator(message.roomId), message);
     }
 
     async function persistRoom(room) {
@@ -416,12 +592,14 @@
         return persistRoom(mapRemoteRoom(remote));
     }
 
-    function mapRemoteMessage(remote, localRoomId = null) {
+    function mapRemoteMessage(remote, localRoomId = null, existingMessage = undefined) {
         if (!remote || typeof remote.id !== 'string') return null;
         const roomId = localRoomId ?? state.rooms.find((room) => room.remoteId === remote.room_id)?.id;
         if (!roomId) return null;
-        const existing = getMessages(roomId).find((message) => message.remoteId === remote.id
-            || (remote.client_message_id && message.clientMessageId === remote.client_message_id)) ?? null;
+        const existing = existingMessage === undefined
+            ? (getMessages(roomId).find((message) => message.remoteId === remote.id
+                || (remote.client_message_id && message.clientMessageId === remote.client_message_id)) ?? null)
+            : existingMessage;
         const createdAt = typeof remote.created_at === 'string' ? remote.created_at : existing?.clientCreatedAt ?? now();
         const authorId = typeof remote.sender_unique_id === 'string'
             ? remote.sender_unique_id
@@ -450,20 +628,52 @@
                 ? remote.message_kind
                 : existing?.messageKind ?? 'user',
             aiUserId: typeof remote.ai_user_id === 'string' ? remote.ai_user_id : existing?.aiUserId,
+            authorAccountKind: remote.author_account_kind === 'registered' || remote.author_account_kind === 'guest'
+                ? remote.author_account_kind
+                : (state.members.find((member) => member.unique_id === authorId)?.account_kind
+                    ?? (authorId === state.profile?.uniqueId ? state.profile?.accountKind : existing?.authorAccountKind)),
             syncState: 'synced'
         };
     }
 
     async function upsertRemoteMessage(remote, localRoomId = null) {
-        const message = mapRemoteMessage(remote, localRoomId);
-        if (!message) return null;
-        return saveMessage(message);
+        const messages = await upsertRemoteMessages([remote], localRoomId);
+        return messages[0] ?? null;
+    }
+
+    async function upsertRemoteMessages(remotes, localRoomId = null) {
+        if (!Array.isArray(remotes) || !remotes.length) return [];
+        const roomId = localRoomId ?? state.rooms.find((room) => room.remoteId === remotes[0]?.room_id)?.id;
+        if (!roomId) return [];
+
+        const accumulator = currentHistoryAccumulator(roomId);
+        const current = accumulator ? null : getMessages(roomId);
+        const lookup = accumulator?.lookup ?? createMessageLookup(current);
+        const changed = [];
+        for (const remote of remotes) {
+            const existing = existingMessageForRemote(lookup, remote);
+            const message = mapRemoteMessage(remote, roomId, existing);
+            if (!message) continue;
+            changed.push(message);
+            addMessageToLookup(lookup, message);
+        }
+        if (!changed.length) return [];
+
+        await state.repository.saveMessages(changed);
+        if (accumulator) {
+            for (const message of changed) addMessageToHistoryAccumulator(accumulator, message);
+            return changed;
+        }
+        const merged = new Map(current.map((message) => [message.id, message]));
+        for (const message of changed) merged.set(message.id, message);
+        state.messagesByRoom.set(roomId, Array.from(merged.values()).sort(compareMessages));
+        return changed;
     }
 
     function renderProfile() {
         const profile = state.profile;
         const title = profile?.displayName ?? 'Local chat';
-        dom.profileHeading.textContent = title;
+        dom.profileHeading.textContent = displayNameWithGuestLabel(title, profile?.accountKind);
         dom.profileAvatar.textContent = title.slice(0, 2).toUpperCase();
         if (document.activeElement !== dom.profileName) dom.profileName.value = profile?.displayName ?? '';
         if (document.activeElement !== dom.profileColor) dom.profileColor.value = profile?.messageColorKey ?? 'sky';
@@ -560,6 +770,7 @@
             const item = document.createElement('article');
             item.className = 'message';
             item.dataset.color = room.allowAuthorColors ? (message.authorColorKey ?? 'sky') : 'slate';
+            item.dataset.initials = avatarInitials(message.authorDisplayName);
             if (message.authorId === state.profile?.uniqueId || message.authorId === state.profile?.id) {
                 item.classList.add('is-self');
             }
@@ -568,7 +779,7 @@
             head.className = 'message-head';
             const author = document.createElement('span');
             author.className = 'message-author';
-            author.textContent = message.authorDisplayName;
+            author.textContent = displayNameWithGuestLabel(message.authorDisplayName, message.authorAccountKind);
             const unique = document.createElement('span');
             unique.className = 'message-unique';
             unique.textContent = String(message.authorId).startsWith('U-') ? message.authorId : '';
@@ -606,7 +817,7 @@
         identity.className = 'member-identity';
         const name = document.createElement('span');
         name.className = 'member-name';
-        name.textContent = member.display_name ?? 'Unknown member';
+        name.textContent = displayNameWithGuestLabel(member.display_name, member.account_kind);
         const id = document.createElement('span');
         id.className = 'member-id';
         id.textContent = member.unique_id ?? '';
@@ -800,15 +1011,26 @@
 
     async function reconcileAuth(nextAuth) {
         const epoch = ++state.authEpoch;
+        state.roomLoadGeneration += 1;
+        state.historyAccumulator = null;
         await state.cloud.unsubscribe().catch(() => {});
         state.cloudSubscriptionRoomId = null;
+        state.liveUpdatesUnavailable = false;
         state.isSiteAdmin = false;
+        const userId = nextAuth?.userId ?? null;
+        const isAnonymous = nextAuth?.isAnonymous !== false;
         state.auth = {
-            userId: nextAuth?.userId ?? null,
-            isAnonymous: nextAuth?.isAnonymous !== false,
+            userId,
+            isAnonymous,
             email: nextAuth?.email ?? null,
+            isPasswordRecovery: Boolean(nextAuth?.isPasswordRecovery),
             ready: true
         };
+        state.accountPasswordSetupRequested = Boolean(
+            userId
+            && !isAnonymous
+            && (pendingAccountPasswordFor(userId) || accountPasswordMarkerPresent())
+        );
         state.cloudReady = Boolean(state.auth.userId);
         stopPresenceTimer();
 
@@ -864,9 +1086,20 @@
             if (room && remoteRoom(room)) await loadCloudRoom(room, false, epoch);
             if (epoch !== state.authEpoch) return;
             render();
-            setStatus(isGuest()
-                ? 'You are connected as a guest. You can browse and join rooms; create an account to host or use friends.'
-                : 'Cloud chat is connected. Your rooms and messages stay synchronized.');
+            if (state.auth.isPasswordRecovery || state.accountPasswordSetupRequested) {
+                state.passwordRecoveryVisible = false;
+                openAccountDialog({ focusPassword: true });
+                setStatus(state.auth.isPasswordRecovery
+                    ? 'Choose a new password to finish recovering your account.'
+                    : 'Your email is confirmed. Choose a password to finish creating your account.');
+            } else {
+                setStatus(state.liveUpdatesUnavailable
+                    ? 'Cloud chat is connected and saved messages are available, but live updates are temporarily unavailable.'
+                    : (isGuest()
+                        ? 'You are connected as a guest. You can browse and join rooms; create an account to host or use friends.'
+                        : 'Cloud chat is connected. Your rooms and messages stay synchronized.'),
+                state.liveUpdatesUnavailable);
+            }
         } catch (error) {
             if (epoch !== state.authEpoch) return;
             state.cloudReady = false;
@@ -876,26 +1109,150 @@
         }
     }
 
+    function validHistoryCursor(cursor) {
+        return Boolean(cursor
+            && typeof cursor.created_at === 'string'
+            && HISTORY_CURSOR_TIMESTAMP.test(cursor.created_at)
+            && typeof cursor.id === 'string'
+            && UUID_PATTERN.test(cursor.id));
+    }
+
+    async function applyIncomingRoomMessages(remotes, roomId) {
+        const messages = await upsertRemoteMessages(remotes, roomId);
+        if (messages.length && state.activeRoomId === roomId) {
+            renderRoomList();
+            renderMessages();
+        }
+        return messages;
+    }
+
     async function loadCloudRoom(room, announce = true, expectedEpoch = state.authEpoch) {
         if (!remoteRoom(room) || !state.cloudReady) return;
-        const result = await state.cloud.listMessages(room.remoteId);
-        if (expectedEpoch !== state.authEpoch) return;
-        for (const remoteMessage of result.messages ?? []) {
-            await upsertRemoteMessage(remoteMessage, room.id);
+        const loadGeneration = ++state.roomLoadGeneration;
+        const isCurrent = () => expectedEpoch === state.authEpoch
+            && state.activeRoomId === room.id
+            && state.roomLoadGeneration === loadGeneration;
+        const historyAccumulator = createHistoryAccumulator(room.id);
+        state.historyAccumulator = historyAccumulator;
+        const realtimeBuffer = [];
+        let loadingHistory = true;
+        let before = null;
+        let loadedCount = 0;
+        let lastRenderAt = 0;
+        let realtimeError = null;
+        const seenCursors = new Set();
+
+        try {
+            await state.cloud.subscribeToRoom(room.remoteId, (event) => {
+                if (loadingHistory) {
+                    realtimeBuffer.push(event);
+                    return;
+                }
+                void applyIncomingRoomMessages([event], room.id)
+                    .catch((error) => setStatus('Could not receive a cloud message: ' + messageForError(error), true));
+            });
+            if (isCurrent()) {
+                state.cloudSubscriptionRoomId = room.id;
+                state.liveUpdatesUnavailable = false;
+            }
+        } catch (error) {
+            realtimeError = error;
+            if (isCurrent()) {
+                state.cloudSubscriptionRoomId = null;
+                state.liveUpdatesUnavailable = true;
+            }
         }
-        if (expectedEpoch !== state.authEpoch || state.activeRoomId !== room.id) return;
-        await state.cloud.subscribeToRoom(room.remoteId, (event) => {
-            void upsertRemoteMessage(event, room.id)
-                .then(() => {
-                    if (state.activeRoomId === room.id) {
-                        renderRoomList();
-                        renderMessages();
-                    }
-                })
-                .catch((error) => setStatus('Could not receive a cloud message: ' + messageForError(error), true));
-        });
-        state.cloudSubscriptionRoomId = room.id;
-        if (announce) setStatus('Room loaded. New messages update automatically.');
+        if (!isCurrent()) {
+            // A newer room load or auth reconciliation owns any replacement
+            // subscription. Do not unsubscribe here or a stale completion could
+            // tear down that newer channel.
+            releaseHistoryAccumulator(historyAccumulator);
+            return;
+        }
+
+        const flushRealtimeBuffer = async () => {
+            while (realtimeBuffer.length) {
+                if (!isCurrent()) return;
+                const events = realtimeBuffer.splice(0, realtimeBuffer.length);
+                await upsertRemoteMessages(events, room.id);
+            }
+        };
+
+        try {
+            for (let page = 0; page < MAX_HISTORY_PAGES; page += 1) {
+                const result = await state.cloud.listMessages(room.remoteId, before);
+                if (!isCurrent()) {
+                    releaseHistoryAccumulator(historyAccumulator);
+                    return;
+                }
+                if (!Array.isArray(result?.messages)) {
+                    throw new Error('The cloud chat history response was invalid.');
+                }
+
+                const imported = await upsertRemoteMessages(result.messages, room.id);
+                loadedCount += imported.length;
+                const next = result.next_cursor ?? null;
+                const timeSinceRender = performance.now() - lastRenderAt;
+                if (isCurrent() && (page === 0 || timeSinceRender >= 350 || next === null)) {
+                    commitHistoryAccumulator(historyAccumulator);
+                    renderRoomList();
+                    renderMessages();
+                    lastRenderAt = performance.now();
+                    setStatus('Loading ' + loadedCount + ' saved message' + (loadedCount === 1 ? '' : 's') + '…');
+                }
+
+                if (next === null) {
+                    before = null;
+                    break;
+                }
+                if (!validHistoryCursor(next)) {
+                    throw new Error('The cloud chat history cursor was invalid.');
+                }
+                const cursorKey = next.created_at + '|' + next.id;
+                if (seenCursors.has(cursorKey)) {
+                    throw new Error('The cloud chat history cursor did not advance.');
+                }
+                seenCursors.add(cursorKey);
+                before = next;
+            }
+            if (before) {
+                throw new Error('This room has more history than this browser can safely load at once.');
+            }
+            if (!isCurrent()) {
+                releaseHistoryAccumulator(historyAccumulator);
+                return;
+            }
+            await flushRealtimeBuffer();
+            loadingHistory = false;
+        } catch (error) {
+            if (isCurrent()) {
+                try {
+                    await flushRealtimeBuffer();
+                } catch {
+                    // The history request failure below remains the useful error.
+                }
+                loadingHistory = false;
+                releaseHistoryAccumulator(historyAccumulator, true);
+                renderRoomList();
+                renderMessages();
+            } else {
+                releaseHistoryAccumulator(historyAccumulator);
+            }
+            throw error;
+        }
+
+        if (!isCurrent()) {
+            releaseHistoryAccumulator(historyAccumulator);
+            return;
+        }
+        releaseHistoryAccumulator(historyAccumulator, true);
+        renderRoomList();
+        renderMessages();
+        if (realtimeError) {
+            setStatus('Room loaded. Saved messages are available; live updates are temporarily unavailable.', true);
+        } else if (announce) {
+            setStatus('Room loaded. New messages update automatically.');
+        }
     }
 
     async function flushOutbox(expectedEpoch = state.authEpoch) {
@@ -929,7 +1286,23 @@
     }
 
     async function selectRoom(roomId) {
-        if (roomId === state.activeRoomId || !state.rooms.some((room) => room.id === roomId)) return;
+        if (!state.rooms.some((room) => room.id === roomId)) return;
+        state.roomLoadGeneration += 1;
+        state.historyAccumulator = null;
+        if (roomId === state.activeRoomId) {
+            const selected = getActiveRoom();
+            if (remoteRoom(selected) && state.cloudReady) {
+                setStatus('Reloading saved room messages…');
+                try {
+                    await loadCloudRoom(selected);
+                    await loadRoomDetails();
+                    render();
+                } catch (error) {
+                    setStatus('Could not reload this room: ' + messageForError(error), true);
+                }
+            }
+            return;
+        }
         state.activeRoomId = roomId;
         await state.repository.saveActiveRoom(roomId);
         state.members = [];
@@ -948,6 +1321,7 @@
         } else {
             await state.cloud?.unsubscribe().catch(() => {});
             state.cloudSubscriptionRoomId = null;
+            state.liveUpdatesUnavailable = false;
             setStatus('This room is stored locally in this browser.');
         }
     }
@@ -1281,6 +1655,7 @@
         const message = {
             ...localMessage,
             authorColorKey: state.profile?.messageColorKey ?? 'sky',
+            authorAccountKind: state.profile?.accountKind ?? (isGuest() ? 'guest' : 'registered'),
             messageKind: 'user',
             ...(remoteRoom(room) ? { clientMessageId: cloudUuid() } : {})
         };
@@ -1369,26 +1744,67 @@
         }
     }
 
-    function openAccountDialog() {
-        dom.accountFormError.textContent = '';
+    function renderAccountDialog() {
         const guest = isGuest();
         const signedIn = isRegistered();
         const signedOut = !state.auth.userId;
-        dom.guestUpgradePanel.hidden = !guest;
+        const completingRecovery = Boolean(state.auth.isPasswordRecovery);
+        const requestingRecovery = !signedIn && state.passwordRecoveryVisible;
+        dom.guestUpgradePanel.hidden = !guest || requestingRecovery || completingRecovery;
         dom.setPasswordPanel.hidden = !signedIn;
-        dom.signedInPanel.hidden = !signedIn;
-        dom.signedOutPanel.hidden = !signedOut;
-        dom.signInPanel.hidden = false;
-        dom.accountSummary.textContent = guest
-            ? 'You are using ' + (state.profile?.uniqueId ?? 'a temporary identity') + '. Upgrading keeps the same chat history.'
-            : (signedIn
-                ? 'You are signed in as ' + (state.auth.email ?? 'a connected account') + '.'
-                : 'You are signed out. Local browser data is separate from any account you sign into.');
-        dom.accountDialog.showModal();
+        dom.signedInPanel.hidden = !signedIn || completingRecovery;
+        dom.signedOutPanel.hidden = !signedOut || requestingRecovery || completingRecovery;
+        dom.signInPanel.hidden = signedIn || requestingRecovery || completingRecovery;
+        dom.passwordRecoveryPanel.hidden = !requestingRecovery;
+        dom.accountSummary.textContent = completingRecovery
+            ? 'Your recovery link is verified. Choose a new password to finish signing in.'
+            : (requestingRecovery
+                ? 'We will send a recovery link if this email belongs to a Relay account.'
+                : (guest
+                    ? 'You are using ' + (state.profile?.uniqueId ?? 'a temporary identity') + '. Upgrading keeps the same chat history.'
+                    : (signedIn
+                        ? 'You are signed in as ' + (state.auth.email ?? 'a connected account') + '.'
+                        : 'You are signed out. Local browser data is separate from any account you sign into.')));
+    }
+
+    function openAccountDialog({ focusPassword = false } = {}) {
+        dom.accountFormError.textContent = '';
+        renderAccountDialog();
+        if (!dom.accountDialog.open) dom.accountDialog.showModal();
+        if (focusPassword) window.setTimeout(() => dom.newAccountPassword.focus(), 0);
     }
 
     function closeAccountDialog() {
         if (dom.accountDialog.open) dom.accountDialog.close();
+        state.passwordRecoveryVisible = false;
+    }
+
+    function submitAccountForm() {
+        if (!dom.passwordRecoveryPanel.hidden) {
+            void requestPasswordRecovery();
+        } else if (!dom.setPasswordPanel.hidden) {
+            void setPassword();
+        } else if (!dom.guestUpgradePanel.hidden) {
+            void upgradeEmail();
+        } else if (!dom.signInPanel.hidden) {
+            void signInWithPassword();
+        }
+    }
+
+    function showPasswordRecovery() {
+        if (isRegistered()) return;
+        state.passwordRecoveryVisible = true;
+        dom.accountFormError.textContent = '';
+        dom.passwordRecoveryEmail.value = dom.signInEmail.value.trim();
+        renderAccountDialog();
+        window.setTimeout(() => dom.passwordRecoveryEmail.focus(), 0);
+    }
+
+    function hidePasswordRecovery() {
+        state.passwordRecoveryVisible = false;
+        dom.accountFormError.textContent = '';
+        renderAccountDialog();
+        window.setTimeout(() => dom.signInEmail.focus(), 0);
     }
 
     async function upgradeEmail() {
@@ -1400,8 +1816,9 @@
         }
         dom.upgradeEmailButton.disabled = true;
         try {
-            await state.cloud.beginEmailUpgrade(email, window.location.origin);
-            dom.accountFormError.textContent = 'Confirmation sent. Open the email link, then return here to set your password.';
+            await state.cloud.beginEmailUpgrade(email, accountPasswordRedirectUrl());
+            rememberPendingAccountPassword(state.auth.userId);
+            dom.accountFormError.textContent = 'Confirmation sent. Open the email link, then Relay will guide you to set a password.';
         } catch (error) {
             dom.accountFormError.textContent = messageForError(error);
         } finally {
@@ -1411,19 +1828,48 @@
 
     async function setPassword() {
         const password = dom.newAccountPassword.value;
-        if (password.length < 8) {
-            dom.accountFormError.textContent = 'Use at least 8 characters for your password.';
+        const confirmation = dom.confirmAccountPassword.value;
+        const error = accountPasswordError(password);
+        if (error) {
+            dom.accountFormError.textContent = error;
+            return;
+        }
+        if (password !== confirmation) {
+            dom.accountFormError.textContent = 'The password confirmation does not match.';
             return;
         }
         dom.setPasswordButton.disabled = true;
         try {
             await state.cloud.setPassword(password);
             dom.newAccountPassword.value = '';
+            dom.confirmAccountPassword.value = '';
+            state.auth.isPasswordRecovery = false;
+            state.passwordRecoveryVisible = false;
+            clearPendingAccountPassword();
+            renderAccountDialog();
             dom.accountFormError.textContent = 'Password saved.';
         } catch (error) {
             dom.accountFormError.textContent = messageForError(error);
         } finally {
             dom.setPasswordButton.disabled = false;
+        }
+    }
+
+    async function requestPasswordRecovery() {
+        const email = dom.passwordRecoveryEmail.value.trim();
+        if (!email) {
+            dom.accountFormError.textContent = 'Enter the email address for your account.';
+            return;
+        }
+        if (!confirmGuestIdentitySwitch('Password recovery')) return;
+        dom.sendPasswordRecoveryButton.disabled = true;
+        try {
+            await state.cloud.requestPasswordReset(email, window.location.origin);
+            dom.accountFormError.textContent = 'If that email has a Relay account, a recovery link is on its way.';
+        } catch (error) {
+            dom.accountFormError.textContent = messageForError(error);
+        } finally {
+            dom.sendPasswordRecoveryButton.disabled = false;
         }
     }
 
@@ -1434,6 +1880,7 @@
             dom.accountFormError.textContent = 'Enter your email and password.';
             return;
         }
+        if (!confirmGuestIdentitySwitch('Signing in')) return;
         dom.signInButton.disabled = true;
         try {
             await state.cloud.signInWithPassword(email, password);
@@ -1454,6 +1901,7 @@
     }
 
     async function signInGoogle() {
+        if (!confirmGuestIdentitySwitch('Google sign-in')) return;
         try {
             await state.cloud.signInWithGoogle(window.location.origin);
         } catch (error) {
@@ -1800,12 +2248,18 @@
 
         dom.closeAccountDialogButton.addEventListener('click', closeAccountDialog);
         dom.cancelAccountButton.addEventListener('click', closeAccountDialog);
-        dom.accountDialog.querySelector('form').addEventListener('submit', (event) => event?.preventDefault?.());
+        dom.accountDialog.querySelector('form').addEventListener('submit', (event) => {
+            event?.preventDefault?.();
+            submitAccountForm();
+        });
         dom.upgradeEmailButton.addEventListener('click', () => void upgradeEmail());
         dom.setPasswordButton.addEventListener('click', () => void setPassword());
         dom.signInButton.addEventListener('click', () => void signInWithPassword());
         dom.linkGoogleButton.addEventListener('click', () => void linkGoogle());
         dom.signInGoogleButton.addEventListener('click', () => void signInGoogle());
+        dom.showPasswordRecoveryButton.addEventListener('click', showPasswordRecovery);
+        dom.sendPasswordRecoveryButton.addEventListener('click', () => void requestPasswordRecovery());
+        dom.hidePasswordRecoveryButton.addEventListener('click', hidePasswordRecovery);
         dom.signOutButton.addEventListener('click', () => void signOut());
         dom.continueGuestButton.addEventListener('click', () => void continueAsGuest());
 

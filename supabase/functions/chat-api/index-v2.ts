@@ -12,6 +12,7 @@ const PROFILE_FIELDS = [
   'show_created_at',
   'show_aliases',
   'message_color_key',
+  'account_kind',
   'created_at',
   'registered_at',
   'last_seen_at',
@@ -48,6 +49,7 @@ const MESSAGE_FIELDS = [
 ].join(', ');
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const TIMESTAMPTZ_CURSOR_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
 const UNIQUE_ID_PATTERN = /^U-[0-9A-F]{12}$/;
 const COLOR_KEYS = new Set(['sky', 'violet', 'rose', 'amber', 'mint', 'coral', 'slate', 'indigo']);
 const ROOM_ADJECTIVES = ['amber', 'bright', 'calm', 'golden', 'quiet', 'rapid', 'silver', 'solar'];
@@ -223,6 +225,7 @@ function publicProfile(profile: Row, includePrivateOptions = false) {
   };
 
   if (includePrivateOptions) {
+    result.account_kind = profile.account_kind === 'registered' ? 'registered' : 'guest';
     result.profile_visibility = profile.profile_visibility;
     result.show_created_at = profile.show_created_at;
     result.show_aliases = profile.show_aliases;
@@ -274,14 +277,17 @@ function publicRoom(room: Row, member?: Row, user?: User) {
   return result;
 }
 
-function publicMessage(message: Row, senderUniqueId: string | null) {
+function publicMessage(message: Row, senderProfile: Row | null) {
   return {
     id: message.id,
     room_id: message.room_id,
     client_message_id: message.client_message_id,
-    sender_unique_id: senderUniqueId,
+    sender_unique_id: senderProfile?.unique_id ?? null,
     body: message.body,
     author_display_name: message.author_display_name,
+    author_account_kind: message.message_kind === 'user'
+      ? (senderProfile?.account_kind === 'registered' ? 'registered' : 'guest')
+      : null,
     author_color_key: message.author_color_key,
     message_kind: message.message_kind,
     ai_user_id: message.ai_user_id,
@@ -731,35 +737,65 @@ async function listMessages(user: User, payload: Payload) {
   await activeMembership(roomId, user.id);
   await ensureNotBanned(roomId, user.id);
   await availableRoomById(roomId);
-  const { data: messages, error } = await admin
+  const before = payload.before;
+  let beforeCursor: { createdAt: string; id: string } | null = null;
+  if (before !== undefined) {
+    const beforeRow = before && typeof before === 'object' ? before as Row : null;
+    if (!beforeRow || typeof beforeRow.created_at !== 'string'
+      || !TIMESTAMPTZ_CURSOR_PATTERN.test(beforeRow.created_at)
+      || typeof beforeRow.id !== 'string' || !UUID_PATTERN.test(beforeRow.id)) {
+      throw new RequestError(400, 'Message history cursor is invalid.');
+    }
+    // The timestamp comes from a prior API page. Preserve its exact PostgreSQL
+    // precision: Date#toISOString() would truncate microseconds and could skip
+    // rows sharing the same millisecond at a page boundary.
+    beforeCursor = { createdAt: beforeRow.created_at, id: beforeRow.id };
+  }
+
+  let query = admin
     .from('messages')
     .select(MESSAGE_FIELDS)
     .eq('room_id', roomId)
     .is('deleted_at', null)
     .order('created_at', { ascending: false })
     .order('id', { ascending: false })
-    .limit(200);
+    .limit(201);
+  if (beforeCursor) {
+    query = query.or(
+      'created_at.lt.' + beforeCursor.createdAt
+      + ',and(created_at.eq.' + beforeCursor.createdAt + ',id.lt.' + beforeCursor.id + ')',
+    );
+  }
+  const { data: messages, error } = await query;
   if (error) throw new RequestError(500, 'Could not load messages.');
 
+  const page = (messages ?? []).slice(0, 200) as Row[];
+  const hasMore = (messages ?? []).length > page.length;
+
   const senderIds = Array.from(new Set(
-    (messages ?? [])
+    page
       .map((message: Row) => message.sender_id)
       .filter((value: unknown): value is string => typeof value === 'string'),
   ));
-  const uniqueIdsBySender = new Map<string, string>();
+  const profilesBySender = new Map<string, Row>();
   if (senderIds.length) {
     const { data: profiles, error: profileError } = await admin
       .from('profiles')
-      .select('user_id, unique_id')
+      .select('user_id, unique_id, account_kind')
       .in('user_id', senderIds);
     if (profileError) throw new RequestError(500, 'Could not prepare message identities.');
-    for (const profile of profiles ?? []) uniqueIdsBySender.set(profile.user_id, profile.unique_id);
+    for (const profile of profiles ?? []) profilesBySender.set(profile.user_id, profile as Row);
   }
 
+  const oldest = page[page.length - 1] ?? null;
+
   return {
-    messages: (messages ?? [])
-      .map((message: Row) => publicMessage(message, uniqueIdsBySender.get(message.sender_id) ?? null))
+    messages: page
+      .map((message: Row) => publicMessage(message, profilesBySender.get(message.sender_id) ?? null))
       .reverse(),
+    next_cursor: hasMore && oldest
+      ? { created_at: oldest.created_at, id: oldest.id }
+      : null,
   };
 }
 
@@ -780,7 +816,7 @@ async function sendMessage(user: User, payload: Payload) {
     .eq('client_message_id', clientMessageId)
     .maybeSingle();
   if (existingError) throw new RequestError(500, 'Could not check the message request.');
-  if (existing) return { message: publicMessage(existing, profile.unique_id) };
+  if (existing) return { message: publicMessage(existing, profile) };
 
   const thirtySecondsAgo = new Date(Date.now() - 30_000).toISOString();
   const { count, error: rateError } = await admin
@@ -806,7 +842,7 @@ async function sendMessage(user: User, payload: Payload) {
     .select(MESSAGE_FIELDS)
     .single();
   if (messageError || !message) throw new RequestError(500, 'Could not save the message.');
-  return { message: publicMessage(message, profile.unique_id) };
+  return { message: publicMessage(message, profile) };
 }
 
 async function updateProfile(user: User, payload: Payload) {
@@ -869,6 +905,7 @@ async function listRoomMembers(user: User, payload: Payload) {
       const profile = profileById.get(member.user_id);
       return {
         ...publicProfile(profile ?? {}, member.user_id === user.id),
+        account_kind: profile?.account_kind === 'registered' ? 'registered' : 'guest',
         role: databaseRoleToPublic(member.role),
         joined_at: member.joined_at,
         is_current_user: member.user_id === user.id,
