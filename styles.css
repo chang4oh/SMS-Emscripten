@@ -1092,6 +1092,37 @@ kbd { color: #b5bac1; background: #232428; border-color: rgba(255, 255, 255, .08
 .mini-orb { color: #d8dcff; background: rgba(102, 117, 237, .22); border-radius: 50%; }
 .outline-button { width: 100%; color: #cbd3ff; background: #383a40; }
 
+.assistant-response {
+    display: grid;
+    gap: 8px;
+    margin: 12px 0;
+    padding: 12px;
+    color: #dbdee1;
+    background: #24262b;
+    border: 1px solid rgba(255, 255, 255, .07);
+    border-radius: 7px;
+}
+.assistant-response-title { color: #f2f3f5; font-size: .78rem; }
+.assistant-response p { margin: 0; color: #b5bac1; font-size: .72rem; line-height: 1.45; }
+.assistant-response ul { display: grid; gap: 6px; margin: 1px 0 0; padding-left: 16px; color: #c7d0ed; font-size: .69rem; line-height: 1.4; }
+.assistant-prompts { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.assistant-prompts button {
+    min-height: 27px;
+    padding: 4px 8px;
+    color: #cbd3ff;
+    font: inherit;
+    font-size: .66rem;
+    background: rgba(102, 117, 237, .13);
+    border: 1px solid rgba(142, 161, 255, .22);
+    border-radius: 999px;
+    cursor: pointer;
+}
+.assistant-prompts button:hover, .assistant-prompts button:focus-visible { color: #fff; background: rgba(102, 117, 237, .28); }
+.assistant-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px; margin: 10px 0; }
+.assistant-form input { min-width: 0; min-height: 34px; padding: 7px 9px; color: #f2f3f5; background: #1e1f22; border: 1px solid rgba(255, 255, 255, .1); border-radius: 5px; }
+.assistant-form input::placeholder { color: #80848e; }
+.assistant-form .compact-button { min-height: 34px; }
+
 dialog {
     width: min(620px, calc(100vw - 28px));
     color: #f2f3f5;
@@ -1209,6 +1240,8 @@ dialog input, dialog select { min-height: 38px; }
     .message-head { gap: 5px; }
     .message-unique { max-width: 92px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .composer-actions { min-height: 23px; }
+    .assistant-form { grid-template-columns: minmax(0, 1fr); }
+    .assistant-form .compact-button { width: 100%; }
 }
 
 @media (prefers-reduced-motion: reduce) {

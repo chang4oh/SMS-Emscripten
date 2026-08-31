@@ -159,12 +159,23 @@
         <section id="context-assistant" class="context-pane" role="tabpanel" aria-labelledby="context-assistant-tab" hidden>
             <p class="eyebrow">SITE ASSISTANT</p>
             <h2>Helpful, with a boundary.</h2>
-            <p>This assistant explains the app and can summarize a room only when you explicitly request that scope.</p>
+            <p>Relay Guide explains the app and can make a private, on-device brief of the room currently open.</p>
             <div class="assistant-boundary">
                 <span class="mini-orb" aria-hidden="true">✦</span>
-                <p id="assistant-state">No AI provider is connected yet. It cannot read this room.</p>
+                <p id="assistant-state">Relay Guide runs in this browser. It never sends room messages to an outside AI service.</p>
             </div>
-            <button id="summarize-room-btn" class="outline-button" type="button">Summarize this room</button>
+            <div id="assistant-response" class="assistant-response" role="status" aria-live="polite"></div>
+            <div class="assistant-prompts" aria-label="Suggested Relay Guide questions">
+                <button type="button" data-assistant-prompt="What can I do here?">What can I do?</button>
+                <button type="button" data-assistant-prompt="How do private rooms work?">Private rooms</button>
+                <button type="button" data-assistant-prompt="Summarize this room">Room brief</button>
+            </div>
+            <form id="assistant-form" class="assistant-form">
+                <label class="sr-only" for="assistant-input">Ask Relay Guide</label>
+                <input id="assistant-input" type="text" maxlength="280" autocomplete="off" placeholder="Ask about Relay or this room">
+                <button id="assistant-submit-btn" class="compact-button" type="submit">Ask</button>
+            </form>
+            <button id="summarize-room-btn" class="outline-button" type="button">Create on-device room brief</button>
         </section>
     </aside>
 </div>

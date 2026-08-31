@@ -50,6 +50,10 @@
         refreshMembersButton: document.getElementById('refresh-members-btn'),
         contextMemberList: document.getElementById('context-member-list'),
         assistantState: document.getElementById('assistant-state'),
+        assistantResponse: document.getElementById('assistant-response'),
+        assistantPromptButtons: Array.from(document.querySelectorAll('[data-assistant-prompt]')),
+        assistantForm: document.getElementById('assistant-form'),
+        assistantInput: document.getElementById('assistant-input'),
         summarizeRoomButton: document.getElementById('summarize-room-btn'),
         mobileRoomsButton: document.getElementById('mobile-rooms-btn'),
         mobileBrowseButton: document.getElementById('mobile-browse-btn'),
@@ -157,6 +161,7 @@
         authReconcilePromise: Promise.resolve(),
         passwordRecoveryVisible: false,
         accountPasswordSetupRequested: false,
+        assistantResponse: null,
         isSiteAdmin: false,
         context: 'info',
         members: [],
@@ -805,9 +810,192 @@
         dom.contextAi.textContent = room
             ? (room.assistantEnabled ? 'Assistant enabled' : (room.aiUserEnabled ? 'AI user configured' : 'Off'))
             : '—';
-        dom.assistantState.textContent = room?.assistantEnabled
-            ? 'This room allows its assistant feature, but no model provider is connected yet. It cannot read messages.'
-            : 'No AI provider is connected yet. It cannot read this room.';
+        if (!room) {
+            dom.assistantState.textContent = 'Relay Guide runs in this browser. It can explain Relay before you join a room.';
+        } else if (room.assistantEnabled) {
+            dom.assistantState.textContent = 'Relay Guide can make an on-device brief only when you request it. This room also permits a future provider-backed assistant.';
+        } else {
+            dom.assistantState.textContent = 'Relay Guide can make an on-device brief only when you request it. The room host has not enabled an in-room AI assistant.';
+        }
+        renderAssistantResponse();
+    }
+
+    function assistantDefaultResponse() {
+        return {
+            title: 'Relay Guide',
+            paragraphs: [
+                'Ask about rooms, private access, guests, profiles, friends, or moderation.',
+                'A room brief is generated on this device only after you explicitly request it.'
+            ],
+            highlights: [],
+            roomId: null
+        };
+    }
+
+    function renderAssistantResponse() {
+        const activeRoomId = getActiveRoom()?.id ?? null;
+        const response = state.assistantResponse?.roomId && state.assistantResponse.roomId !== activeRoomId
+            ? assistantDefaultResponse()
+            : (state.assistantResponse ?? assistantDefaultResponse());
+        dom.assistantResponse.replaceChildren();
+        const title = document.createElement('strong');
+        title.className = 'assistant-response-title';
+        title.textContent = response.title;
+        dom.assistantResponse.appendChild(title);
+        for (const paragraph of response.paragraphs ?? []) {
+            const item = document.createElement('p');
+            item.textContent = paragraph;
+            dom.assistantResponse.appendChild(item);
+        }
+        if (response.highlights?.length) {
+            const list = document.createElement('ul');
+            for (const highlight of response.highlights) {
+                const item = document.createElement('li');
+                item.textContent = highlight;
+                list.appendChild(item);
+            }
+            dom.assistantResponse.appendChild(list);
+        }
+    }
+
+    function setAssistantResponse(title, paragraphs, highlights = [], roomId = null) {
+        state.assistantResponse = {
+            title,
+            paragraphs: paragraphs.filter(Boolean),
+            highlights: highlights.filter(Boolean),
+            roomId
+        };
+        renderAssistantResponse();
+    }
+
+    function messageExcerpt(message, maximum = 170) {
+        const compact = String(message?.body ?? '').replace(/\s+/g, ' ').trim();
+        if (compact.length <= maximum) return compact;
+        return compact.slice(0, Math.max(0, maximum - 1)).trimEnd() + '…';
+    }
+
+    function frequentRoomTerms(messages) {
+        const ignored = new Set([
+            'about', 'after', 'again', 'also', 'been', 'being', 'because', 'could', 'from', 'have', 'here', 'into', 'just',
+            'like', 'more', 'need', 'only', 'other', 'should', 'that', 'their', 'there', 'these', 'they', 'this', 'those',
+            'through', 'today', 'under', 'want', 'were', 'what', 'when', 'where', 'which', 'with', 'would', 'your', 'you',
+            'chat', 'room', 'message', 'messages', 'relay'
+        ]);
+        const counts = new Map();
+        for (const message of messages) {
+            for (const term of String(message?.body ?? '').toLocaleLowerCase().match(/[a-z0-9][a-z0-9'-]{2,}/g) ?? []) {
+                if (ignored.has(term)) continue;
+                counts.set(term, (counts.get(term) ?? 0) + 1);
+            }
+        }
+        return Array.from(counts.entries())
+            .filter(([, count]) => count > 1)
+            .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
+            .slice(0, 5)
+            .map(([term]) => term);
+    }
+
+    function createOnDeviceRoomBrief() {
+        const room = getActiveRoom();
+        if (!room) {
+            setAssistantResponse('Choose a room first', [
+                'Open or join a room, then ask for a room brief. The guide will only inspect messages that are loaded in this browser.'
+            ]);
+            return;
+        }
+
+        const messages = getMessages(room.id);
+        if (!messages.length) {
+            setAssistantResponse('Nothing to brief yet', [
+                'There are no saved messages in ' + room.name + ' yet. Start the conversation, then request a fresh brief.'
+            ], [], room.id);
+            return;
+        }
+
+        const people = Array.from(new Map(messages.map((message) => [
+            message.authorId,
+            displayNameWithGuestLabel(message.authorDisplayName, message.authorAccountKind)
+        ])).values());
+        const first = messages[0];
+        const last = messages[messages.length - 1];
+        const terms = frequentRoomTerms(messages);
+        const recent = messages.slice(-3).map((message) => {
+            const author = displayNameWithGuestLabel(message.authorDisplayName, message.authorAccountKind);
+            return author + ': “' + messageExcerpt(message) + '”';
+        });
+        const participantLabel = people.length === 1 ? 'participant' : 'participants';
+        const messageLabel = messages.length === 1 ? 'message' : 'messages';
+        const paragraphs = [
+            'This on-device brief covers ' + messages.length + ' saved ' + messageLabel + ' from ' + people.length + ' ' + participantLabel + '.',
+            'Visible history runs from ' + formatDate(first.serverCreatedAt ?? first.clientCreatedAt) + ' to ' + formatDate(last.serverCreatedAt ?? last.clientCreatedAt) + '.',
+            terms.length ? 'Repeated terms in the visible history: ' + terms.join(', ') + '.' : 'No repeated terms stood out in the visible history.'
+        ];
+        setAssistantResponse('On-device brief for ' + room.name, paragraphs, recent, room.id);
+    }
+
+    function answerAssistantQuestion(question) {
+        const normalized = String(question ?? '').trim();
+        if (!normalized) {
+            setAssistantResponse('Ask Relay Guide', ['Try “What can I do?”, “How do private rooms work?”, or “Summarize this room.”']);
+            return;
+        }
+        const lower = normalized.toLocaleLowerCase();
+        if (/summar|brief|recap|catch.?up/.test(lower)) {
+            createOnDeviceRoomBrief();
+            return;
+        }
+        if (/private|password|join/.test(lower)) {
+            setAssistantResponse('Private rooms', [
+                'Public rooms appear in Discover and can be joined by room name. Private rooms are not listed publicly and require the exact room name plus its password.',
+                'Passwords are verified by the server and are not stored in this browser.'
+            ]);
+            return;
+        }
+        if (/guest|account|sign.?in|google|password/.test(lower)) {
+            setAssistantResponse('Guests and accounts', [
+                'A guest keeps a browser-backed temporary identity and can chat or join rooms. Creating an account with email confirmation or linking Google keeps that same identity and its history.',
+                'Only signed-in accounts can host rooms, become moderators or hosts, and use friends. You can reset an existing password from Profile → Forgot password.'
+            ]);
+            return;
+        }
+        if (/friend|profile|unique.?id|display.?name/.test(lower)) {
+            setAssistantResponse('Profiles and friends', [
+                'Your display name is public and unique; your short Unique ID is the stable way to identify a person. A guest label makes temporary accounts clear.',
+                'Signed-in accounts can send a friend request using a Unique ID. Either person can remove the friendship later.'
+            ]);
+            return;
+        }
+        if (/host|moderator|mod|ban|remove|role/.test(lower)) {
+            setAssistantResponse('Room roles', [
+                'Everyone can view room settings, but only the host or moderators can change them. The host can add or remove moderators and transfer hosting to a signed-in room member.',
+                'Hosts and moderators can remove or ban people from a room. Guests cannot hold moderator or host roles.'
+            ]);
+            return;
+        }
+        if (/color|font|message/.test(lower)) {
+            setAssistantResponse('Messages', [
+                'Choose a profile color to use it on future messages. A room host can disable message colors for everyone in that room.',
+                'Saved room messages are loaded when you join a room and kept in this browser for offline access.'
+            ]);
+            return;
+        }
+        if (/create|room|discover/.test(lower)) {
+            setAssistantResponse('Rooms', [
+                'Use Create to make a shared room after signing in. Leave the name blank for a short generated name, choose Public to list it in Discover, or choose Private to protect it with a password.',
+                'Use Discover for public rooms, or Join to enter an exact room name and password when one is required.'
+            ]);
+            return;
+        }
+        setAssistantResponse('Relay Guide', [
+            'I can help with rooms, private access, guest accounts, profiles, friends, moderation, colors, and an on-device room brief.',
+            'This free guide does not send your question or chat history to an external AI provider.'
+        ]);
+    }
+
+    function submitAssistantQuestion(event) {
+        event?.preventDefault?.();
+        answerAssistantQuestion(dom.assistantInput.value);
+        dom.assistantInput.value = '';
     }
 
     function memberRow(member, room, inSettings = false) {
@@ -2213,7 +2401,11 @@
         dom.metricsButton.addEventListener('click', () => void openMetricsDialog());
         dom.leaveRoomButton.addEventListener('click', () => void leaveRoom());
         dom.refreshMembersButton.addEventListener('click', () => void loadRoomDetails());
-        dom.summarizeRoomButton.addEventListener('click', () => setStatus('AI summaries are not connected yet, so no room content was read.'));
+        dom.summarizeRoomButton.addEventListener('click', createOnDeviceRoomBrief);
+        dom.assistantForm.addEventListener('submit', submitAssistantQuestion);
+        for (const button of dom.assistantPromptButtons) {
+            button.addEventListener('click', () => answerAssistantQuestion(button.dataset.assistantPrompt));
+        }
         for (const tab of dom.contextTabs) tab.addEventListener('click', () => setContext(tab.dataset.context));
 
         dom.roomAccess.addEventListener('change', setPasswordVisibility);
