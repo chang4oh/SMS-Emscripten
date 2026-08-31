@@ -356,6 +356,14 @@
             return this.request('unban_member', payload);
         }
 
+        listRoomBans(roomId) {
+            return this.request('list_room_bans', { roomId });
+        }
+
+        listRoomModerationEvents(roomId) {
+            return this.request('list_room_moderation_events', { roomId });
+        }
+
         leaveRoom(roomId) {
             return this.request('leave_room', { roomId });
         }

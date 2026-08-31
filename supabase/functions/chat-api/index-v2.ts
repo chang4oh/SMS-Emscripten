@@ -48,10 +48,28 @@ const MESSAGE_FIELDS = [
   'deleted_at',
 ].join(', ');
 
+const AI_USER_FIELDS = [
+  'id',
+  'display_name',
+  'handle',
+  'response_mode',
+  'enabled',
+  'created_at',
+  'disabled_at',
+].join(', ');
+
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const TIMESTAMPTZ_CURSOR_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
 const UNIQUE_ID_PATTERN = /^U-[0-9A-F]{12}$/;
 const COLOR_KEYS = new Set(['sky', 'violet', 'rose', 'amber', 'mint', 'coral', 'slate', 'indigo']);
+const AI_HANDLE_PATTERN = /^[a-z][a-z0-9_]{2,23}$/;
+const BAN_DURATIONS: Record<string, number | null> = {
+  permanent: null,
+  '1h': 60 * 60 * 1000,
+  '24h': 24 * 60 * 60 * 1000,
+  '7d': 7 * 24 * 60 * 60 * 1000,
+  '30d': 30 * 24 * 60 * 60 * 1000,
+};
 const ROOM_ADJECTIVES = ['amber', 'bright', 'calm', 'golden', 'quiet', 'rapid', 'silver', 'solar'];
 const ROOM_NOUNS = ['comet', 'ember', 'fern', 'harbor', 'meadow', 'orbit', 'river', 'willow'];
 
@@ -157,6 +175,33 @@ function optionalBoolean(value: unknown, field: string) {
   if (value === undefined) return undefined;
   if (typeof value !== 'boolean') throw new RequestError(400, field + ' must be true or false.');
   return value;
+}
+
+function optionalAiHandle(value: unknown) {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value !== 'string') throw new RequestError(400, 'AI handle must be text.');
+  const handle = value.trim().toLowerCase();
+  if (!AI_HANDLE_PATTERN.test(handle)) {
+    throw new RequestError(400, 'AI handles use 3 to 24 lowercase letters, numbers, or underscores and must start with a letter.');
+  }
+  return handle;
+}
+
+function generatedAiHandle(displayName: string) {
+  let base = displayName.toLowerCase().replace(/[^a-z0-9_]+/g, '');
+  if (!/^[a-z]/.test(base)) base = 'helper';
+  base = base.slice(0, 17);
+  const suffix = crypto.randomUUID().replace(/-/g, '').slice(0, 6);
+  return base + '_' + suffix;
+}
+
+function banExpiryFor(payload: Payload) {
+  const duration = payload.duration ?? 'permanent';
+  if (typeof duration !== 'string' || !(duration in BAN_DURATIONS)) {
+    throw new RequestError(400, 'Choose a supported ban duration.');
+  }
+  const durationMs = BAN_DURATIONS[duration];
+  return durationMs === null ? null : new Date(Date.now() + durationMs).toISOString();
 }
 
 function roomNameKey(name: string) {
@@ -557,10 +602,6 @@ async function createRoom(user: User, payload: Payload) {
   const allowAuthorColors = optionalBoolean(payload.allowAuthorColors, 'Font colors') ?? true;
   const clientRequestId = requiredUuid(payload.clientRequestId, 'Client request ID');
 
-  if (accessMode === 'private' && !password) {
-    throw new RequestError(400, 'Private rooms need a password.');
-  }
-
   const { data: existing, error: existingError } = await admin
     .from('rooms')
     .select(ROOM_FIELDS)
@@ -572,6 +613,13 @@ async function createRoom(user: User, payload: Payload) {
   if (existing) {
     const membership = await activeMembership(existing.id, user.id);
     return publicRoom(existing, membership, user);
+  }
+
+  // Check the durable request key before requiring the private-room secret.
+  // If the first request succeeded but its network response was lost, a retry
+  // can safely recover the room without storing a password in IndexedDB.
+  if (accessMode === 'private' && !password) {
+    throw new RequestError(400, 'Private rooms need a password.');
   }
 
   const passwordHash = accessMode === 'private' ? await bcrypt.hash(password, 12) : null;
@@ -738,6 +786,10 @@ async function listMessages(user: User, payload: Payload) {
   await ensureNotBanned(roomId, user.id);
   await availableRoomById(roomId);
   const before = payload.before;
+  // Recover a helper reply if the original sender lost its network response
+  // after the human message was saved. Jobs are database-idempotent. Older
+  // history pages skip this tiny recovery check during a long scrollback load.
+  if (before === undefined) await processPendingAiReplyJobs(roomId);
   let beforeCursor: { createdAt: string; id: string } | null = null;
   if (before !== undefined) {
     const beforeRow = before && typeof before === 'object' ? before as Row : null;
@@ -816,7 +868,10 @@ async function sendMessage(user: User, payload: Payload) {
     .eq('client_message_id', clientMessageId)
     .maybeSingle();
   if (existingError) throw new RequestError(500, 'Could not check the message request.');
-  if (existing) return { message: publicMessage(existing, profile) };
+  if (existing) {
+    const aiReplies = await processAiReplyJobs(roomId, existing.id);
+    return { message: publicMessage(existing, profile), ai_replies: aiReplies };
+  }
 
   const thirtySecondsAgo = new Date(Date.now() - 30_000).toISOString();
   const { count, error: rateError } = await admin
@@ -838,11 +893,156 @@ async function sendMessage(user: User, payload: Payload) {
       author_display_name: profile.display_name,
       author_color_key: color,
       message_kind: 'user',
-    })
+  })
     .select(MESSAGE_FIELDS)
     .single();
   if (messageError || !message) throw new RequestError(500, 'Could not save the message.');
-  return { message: publicMessage(message, profile) };
+  const aiReplies = await processAiReplyJobs(roomId, message.id);
+  return { message: publicMessage(message, profile), ai_replies: aiReplies };
+}
+
+function roomHelperCommand(body: string, handle: string) {
+  const match = new RegExp('@' + handle + '(?=$|[^a-z0-9_])', 'i').exec(body);
+  if (!match) return 'help';
+  const remainder = body.slice((match.index ?? 0) + match[0].length)
+    .replace(/^[^a-z]+/i, '')
+    .trim()
+    .toLowerCase();
+  const command = remainder.split(/\s+/, 1)[0] ?? '';
+  return ['help', 'brief', 'topics', 'rules', 'status'].includes(command) ? command : 'help';
+}
+
+function roomHelperTopics(messages: Row[]) {
+  const ignored = new Set([
+    'about', 'after', 'again', 'also', 'been', 'being', 'because', 'could', 'from', 'have', 'here', 'into', 'just',
+    'like', 'more', 'need', 'only', 'other', 'should', 'that', 'their', 'there', 'these', 'they', 'this', 'those',
+    'through', 'today', 'under', 'want', 'were', 'what', 'when', 'where', 'which', 'with', 'would', 'your', 'you',
+    'chat', 'room', 'message', 'messages', 'relay', 'helper', 'help', 'brief', 'topics', 'rules', 'status',
+  ]);
+  const counts = new Map<string, number>();
+  for (const message of messages) {
+    for (const term of String(message.body ?? '').toLowerCase().match(/[a-z0-9][a-z0-9'-]{2,}/g) ?? []) {
+      if (ignored.has(term)) continue;
+      counts.set(term, (counts.get(term) ?? 0) + 1);
+    }
+  }
+  return Array.from(counts.entries())
+    .filter(([, count]) => count > 1)
+    .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
+    .slice(0, 5)
+    .map(([term]) => term);
+}
+
+async function recentRoomHelperContext(roomId: string) {
+  const { data, error } = await admin
+    .from('messages')
+    .select('body, author_display_name, created_at')
+    .eq('room_id', roomId)
+    .eq('message_kind', 'user')
+    .is('deleted_at', null)
+    .order('created_at', { ascending: false })
+    .limit(100);
+  if (error) throw new Error('Could not prepare the room helper context.');
+  return (data ?? []) as Row[];
+}
+
+async function deterministicRoomHelperReply(job: Row) {
+  const helperName = normalizedText(job.ai_display_name, 'AI user name', 40);
+  const handle = optionalAiHandle(job.ai_handle);
+  if (!handle) throw new Error('The room helper is missing a handle.');
+  const command = roomHelperCommand(String(job.trigger_body ?? ''), handle);
+  const prefix = helperName + ' is Relay\'s free, rule-based Room Helper.';
+
+  if (command === 'help') {
+    return prefix + ' Mention @' + handle + ' followed by brief, topics, rules, or status. It only posts when someone mentions it and does not call an outside AI service.';
+  }
+  if (command === 'rules') {
+    return prefix + ' Room basics: respect the people here, follow host and moderator directions, keep private-room details private, and use a report/ban decision only when it is necessary.';
+  }
+  if (command === 'status') {
+    return prefix + ' I am enabled and mention-only. Disabling or removing me stops future replies; the messages already in this room remain part of its history.';
+  }
+
+  const history = await recentRoomHelperContext(job.room_id);
+  const participants = new Set(history.map((message) => String(message.author_display_name ?? '').trim()).filter(Boolean));
+  const topics = roomHelperTopics(history);
+  if (command === 'topics') {
+    return topics.length
+      ? prefix + ' Repeated topics across the last ' + history.length + ' user messages: ' + topics.join(', ') + '.'
+      : prefix + ' I could not find a repeated topic in the last ' + history.length + ' user messages yet.';
+  }
+
+  const oldest = history[history.length - 1]?.created_at;
+  const newest = history[0]?.created_at;
+  const timeRange = oldest && newest
+    ? ' from ' + new Date(oldest).toLocaleDateString('en-US') + ' to ' + new Date(newest).toLocaleDateString('en-US')
+    : '';
+  const topicLine = topics.length ? ' Repeated topics: ' + topics.join(', ') + '.' : ' No repeated topic stands out yet.';
+  return prefix + ' Brief: ' + history.length + ' recent user message' + (history.length === 1 ? '' : 's')
+    + ' from ' + participants.size + ' participant' + (participants.size === 1 ? '' : 's') + timeRange + '.' + topicLine
+    + ' This summary is deterministic and does not quote the room.';
+}
+
+async function processAiReplyJobs(roomId: string, triggerMessageId: string) {
+  const replies: Row[] = [];
+  const claimedJobs = new Set<string>();
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      const leaseToken = crypto.randomUUID();
+      const { data: claimedData, error: claimError } = await admin.rpc('claim_ai_reply_job', {
+        p_room_id: roomId,
+        p_trigger_message_id: triggerMessageId,
+        p_lease_token: leaseToken,
+      });
+      if (claimError) throw claimError;
+      const job = (Array.isArray(claimedData) ? claimedData[0] : claimedData) as Row | null;
+      if (!job?.job_id || claimedJobs.has(job.job_id)) break;
+      claimedJobs.add(job.job_id);
+
+      const body = await deterministicRoomHelperReply({ ...job, room_id: roomId });
+      const { data: completionData, error: completionError } = await admin.rpc('complete_ai_reply_job', {
+        p_job_id: job.job_id,
+        p_lease_token: leaseToken,
+        p_body: body,
+      });
+      if (completionError) throw completionError;
+      const completion = (Array.isArray(completionData) ? completionData[0] : completionData) as Row | null;
+      if (completion?.completion_state !== 'completed' || !completion.message_id) continue;
+
+      const { data: reply, error: replyError } = await admin
+        .from('messages')
+        .select(MESSAGE_FIELDS)
+        .eq('id', completion.message_id)
+        .maybeSingle();
+      if (replyError || !reply) throw replyError ?? new Error('Could not read the room helper reply.');
+      replies.push(publicMessage(reply as Row, null));
+    } catch (error) {
+      // A saved human message must not become an HTTP failure just because a
+      // helper is temporarily busy. Its job remains durable for a later retry.
+      console.error('Room helper reply processing failed', error);
+      break;
+    }
+  }
+  return replies;
+}
+
+async function processPendingAiReplyJobs(roomId: string) {
+  const { data, error } = await admin
+    .from('ai_reply_jobs')
+    .select('trigger_message_id')
+    .eq('room_id', roomId)
+    .in('state', ['pending', 'processing'])
+    .order('created_at', { ascending: true })
+    .limit(3);
+  if (error) {
+    console.error('Could not check pending room helper replies', error);
+    return [];
+  }
+  const replies: Row[] = [];
+  for (const job of data ?? []) {
+    replies.push(...await processAiReplyJobs(roomId, job.trigger_message_id));
+  }
+  return replies;
 }
 
 async function updateProfile(user: User, payload: Payload) {
@@ -1008,12 +1208,7 @@ async function banMember(user: User, payload: Payload) {
   const actor = await requireManager(roomId, user);
   const { target, member } = await assertModerationTarget(roomId, actor, requiredUniqueId(payload.uniqueId));
   const reason = optionalText(payload.reason, 240);
-  let expiresAt: string | null = null;
-  if (payload.expiresAt !== undefined && payload.expiresAt !== null && payload.expiresAt !== '') {
-    const expiration = new Date(String(payload.expiresAt));
-    if (Number.isNaN(expiration.getTime())) throw new RequestError(400, 'Ban expiration is invalid.');
-    expiresAt = expiration.toISOString();
-  }
+  const expiresAt = banExpiryFor(payload);
 
   const { data: banned, error: banError } = await admin.rpc('ban_room_member', {
     p_room_id: roomId,
@@ -1022,8 +1217,7 @@ async function banMember(user: User, payload: Payload) {
     p_reason: reason,
     p_expires_at: expiresAt,
   });
-  if (banError || !banned) throw new RequestError(500, 'Could not ban that member.');
-  await recordModeration(roomId, user.id, target.user_id, 'member_banned', reason ? { reason } : {});
+  if (banError || !banned) throw new RequestError(400, 'Could not ban that member.');
   return { unique_id: target.unique_id };
 }
 
@@ -1032,16 +1226,95 @@ async function unbanMember(user: User, payload: Payload) {
   await requireManager(roomId, user);
   const target = await profileForUniqueId(requiredUniqueId(payload.uniqueId));
   if (!target) throw new RequestError(404, 'That user could not be found.');
+  const reason = optionalText(payload.reason, 240);
 
-  const { error } = await admin
-    .from('room_bans')
-    .update({ revoked_at: new Date().toISOString() })
-    .eq('room_id', roomId)
-    .eq('user_id', target.user_id)
-    .is('revoked_at', null);
-  if (error) throw new RequestError(500, 'Could not remove that ban.');
-  await recordModeration(roomId, user.id, target.user_id, 'member_unbanned');
+  const { data: unbanned, error } = await admin.rpc('unban_room_member', {
+    p_room_id: roomId,
+    p_actor_id: user.id,
+    p_target_user_id: target.user_id,
+    p_reason: reason,
+  });
+  if (error || !unbanned) throw new RequestError(404, 'That active ban could not be found.');
   return { unique_id: target.unique_id };
+}
+
+async function listRoomBans(user: User, payload: Payload) {
+  const roomId = requiredUuid(payload.roomId, 'Room');
+  await requireManager(roomId, user);
+  const { data: bans, error } = await admin
+    .from('room_bans')
+    .select('id, user_id, banned_by, reason, created_at, expires_at, target_role_at_ban')
+    .eq('room_id', roomId)
+    .is('revoked_at', null)
+    .order('created_at', { ascending: false })
+    .limit(100);
+  if (error) throw new RequestError(500, 'Could not load room bans.');
+
+  const activeBans = (bans ?? []).filter((ban: Row) => (
+    !ban.expires_at || new Date(ban.expires_at).getTime() > Date.now()
+  ));
+  const profileIds = Array.from(new Set(activeBans.flatMap((ban: Row) => [ban.user_id, ban.banned_by])
+    .filter((value: unknown): value is string => typeof value === 'string')));
+  const { data: profiles, error: profileError } = profileIds.length
+    ? await admin.from('profiles').select('user_id, unique_id, display_name').in('user_id', profileIds)
+    : { data: [], error: null };
+  if (profileError) throw new RequestError(500, 'Could not prepare room bans.');
+  const profilesById = new Map((profiles ?? []).map((profile: Row) => [profile.user_id, profile]));
+
+  return {
+    bans: activeBans.map((ban: Row) => {
+      const subject = profilesById.get(ban.user_id) ?? {};
+      const actor = profilesById.get(ban.banned_by) ?? {};
+      return {
+        id: ban.id,
+        unique_id: subject.unique_id ?? null,
+        display_name: subject.display_name ?? 'Unknown user',
+        banned_by_display_name: actor.display_name ?? 'Unknown moderator',
+        reason: ban.reason ?? null,
+        created_at: ban.created_at,
+        expires_at: ban.expires_at,
+        target_role_at_ban: ban.target_role_at_ban ?? null,
+      };
+    }),
+  };
+}
+
+async function listRoomModerationEvents(user: User, payload: Payload) {
+  const roomId = requiredUuid(payload.roomId, 'Room');
+  await requireManager(roomId, user);
+  const { data: events, error } = await admin
+    .from('room_moderation_events')
+    .select('id, actor_id, subject_user_id, action, metadata, created_at')
+    .eq('room_id', roomId)
+    .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(80);
+  if (error) throw new RequestError(500, 'Could not load room activity.');
+
+  const profileIds = Array.from(new Set((events ?? []).flatMap((event: Row) => [event.actor_id, event.subject_user_id])
+    .filter((value: unknown): value is string => typeof value === 'string')));
+  const { data: profiles, error: profileError } = profileIds.length
+    ? await admin.from('profiles').select('user_id, unique_id, display_name').in('user_id', profileIds)
+    : { data: [], error: null };
+  if (profileError) throw new RequestError(500, 'Could not prepare room activity.');
+  const profilesById = new Map((profiles ?? []).map((profile: Row) => [profile.user_id, profile]));
+
+  return {
+    events: (events ?? []).map((event: Row) => {
+      const actor = profilesById.get(event.actor_id) ?? {};
+      const subject = profilesById.get(event.subject_user_id) ?? {};
+      return {
+        id: event.id,
+        action: event.action,
+        metadata: event.metadata ?? {},
+        created_at: event.created_at,
+        actor_display_name: actor.display_name ?? 'System',
+        actor_unique_id: actor.unique_id ?? null,
+        subject_display_name: subject.display_name ?? null,
+        subject_unique_id: subject.unique_id ?? null,
+      };
+    }),
+  };
 }
 
 async function leaveRoom(user: User, payload: Payload) {
@@ -1096,7 +1369,7 @@ async function listAiUsers(user: User, payload: Payload) {
   await ensureNotBanned(roomId, user.id);
   const { data, error } = await admin
     .from('room_ai_users')
-    .select('id, display_name, enabled, created_at, disabled_at')
+    .select(AI_USER_FIELDS)
     .eq('room_id', roomId)
     .order('created_at', { ascending: true });
   if (error) throw new RequestError(500, 'Could not load AI users.');
@@ -1107,14 +1380,35 @@ async function addAiUser(user: User, payload: Payload) {
   const roomId = requiredUuid(payload.roomId, 'Room');
   await requireManager(roomId, user);
   const displayName = normalizedText(payload.displayName, 'AI user name', 40);
-  const { data, error } = await admin
-    .from('room_ai_users')
-    .insert({ room_id: roomId, display_name: displayName, enabled: true, created_by: user.id })
-    .select('id, display_name, enabled, created_at, disabled_at')
-    .single();
-  if (error || !data) throw new RequestError(500, 'Could not add the AI user.');
+  const requestedHandle = optionalAiHandle(payload.handle);
+  let data: Row | null = null;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const handle = requestedHandle ?? generatedAiHandle(displayName);
+    const { data: created, error } = await admin
+      .from('room_ai_users')
+      .insert({
+        room_id: roomId,
+        display_name: displayName,
+        handle,
+        response_mode: 'mention_only',
+        enabled: true,
+        provider: 'relay-rules',
+        model: 'deterministic-v1',
+        created_by: user.id,
+      })
+      .select(AI_USER_FIELDS)
+      .maybeSingle();
+    if (created) {
+      data = created as Row;
+      break;
+    }
+    if (error?.code === '23505' && !requestedHandle) continue;
+    if (error?.code === '23505') throw new RequestError(409, 'That AI handle is already used in this room.');
+    throw new RequestError(500, 'Could not add the AI user.');
+  }
+  if (!data) throw new RequestError(409, 'Could not reserve a unique AI handle. Please try again.');
   await admin.from('rooms').update({ ai_user_enabled: true }).eq('id', roomId);
-  await recordModeration(roomId, user.id, null, 'ai_user_added', { display_name: displayName });
+  await recordModeration(roomId, user.id, null, 'ai_user_added', { display_name: displayName, handle: data.handle });
   return { ai_user: data };
 }
 
@@ -1123,16 +1417,30 @@ async function updateAiUser(user: User, payload: Payload) {
   await requireManager(roomId, user);
   const aiUserId = requiredUuid(payload.aiUserId, 'AI user');
   const enabled = optionalBoolean(payload.enabled, 'AI user enabled');
-  if (enabled === undefined) throw new RequestError(400, 'Choose whether the AI user is enabled.');
+  const changes: Row = {};
+  if (enabled !== undefined) {
+    changes.enabled = enabled;
+    changes.disabled_at = enabled ? null : new Date().toISOString();
+  }
+  if (payload.displayName !== undefined) changes.display_name = normalizedText(payload.displayName, 'AI user name', 40);
+  if (payload.handle !== undefined) {
+    const handle = optionalAiHandle(payload.handle);
+    if (!handle) throw new RequestError(400, 'AI handle is required.');
+    changes.handle = handle;
+  }
+  if (!Object.keys(changes).length) throw new RequestError(400, 'Choose an AI user setting to change.');
   const { data, error } = await admin
     .from('room_ai_users')
-    .update({ enabled, disabled_at: enabled ? null : new Date().toISOString() })
+    .update(changes)
     .eq('id', aiUserId)
     .eq('room_id', roomId)
-    .select('id, display_name, enabled, created_at, disabled_at')
+    .select(AI_USER_FIELDS)
     .maybeSingle();
+  if (error?.code === '23505') throw new RequestError(409, 'That AI handle is already used in this room.');
   if (error || !data) throw new RequestError(404, 'That AI user could not be found.');
-  await recordModeration(roomId, user.id, null, enabled ? 'ai_user_enabled' : 'ai_user_disabled', { ai_user_id: aiUserId });
+  await recordModeration(roomId, user.id, null,
+    enabled === undefined ? 'ai_user_updated' : (enabled ? 'ai_user_enabled' : 'ai_user_disabled'),
+    { ai_user_id: aiUserId, handle: data.handle });
   return { ai_user: data };
 }
 
@@ -1145,7 +1453,7 @@ async function removeAiUser(user: User, payload: Payload) {
     .update({ enabled: false, disabled_at: new Date().toISOString() })
     .eq('id', aiUserId)
     .eq('room_id', roomId)
-    .select('display_name, enabled, created_at, disabled_at')
+    .select(AI_USER_FIELDS)
     .maybeSingle();
   if (error || !data) throw new RequestError(404, 'That AI user could not be found.');
   const { count, error: countError } = await admin
@@ -1158,7 +1466,7 @@ async function removeAiUser(user: User, payload: Payload) {
     const { error: roomError } = await admin.from('rooms').update({ ai_user_enabled: false }).eq('id', roomId);
     if (roomError) throw new RequestError(500, 'Could not update AI users.');
   }
-  await recordModeration(roomId, user.id, null, 'ai_user_removed', { display_name: data.display_name });
+  await recordModeration(roomId, user.id, null, 'ai_user_removed', { display_name: data.display_name, handle: data.handle });
   return { removed: true };
 }
 
@@ -1381,6 +1689,10 @@ Deno.serve(async (request) => {
         return json(request, await banMember(user, payload));
       case 'unban_member':
         return json(request, await unbanMember(user, payload));
+      case 'list_room_bans':
+        return json(request, await listRoomBans(user, payload));
+      case 'list_room_moderation_events':
+        return json(request, await listRoomModerationEvents(user, payload));
       case 'leave_room':
         return json(request, await leaveRoom(user, payload));
       case 'delete_room':

@@ -1,7 +1,7 @@
 (() => {
     const DB_PREFIX = 'offline-cpp-chat';
     const LEGACY_DB_NAME = 'offline-cpp-chat';
-    const DB_VERSION = 3;
+    const DB_VERSION = 4;
     const META_ACTIVE_ROOM = 'active-room-id';
     const META_LEGACY_CLAIMED = 'legacy-v2-claimed';
 
@@ -25,7 +25,7 @@
         return DB_PREFIX + ':scope:' + encodeURIComponent(normalizedScope(scopeId));
     }
 
-    function ensureSchema(database) {
+    function ensureSchema(database, upgradeTransaction) {
         if (!database.objectStoreNames.contains('profiles')) {
             database.createObjectStore('profiles', { keyPath: 'id' });
         }
@@ -33,9 +33,16 @@
             const rooms = database.createObjectStore('rooms', { keyPath: 'id' });
             rooms.createIndex('byUpdatedAt', 'updatedAt', { unique: false });
         }
-        if (!database.objectStoreNames.contains('messages')) {
-            const messages = database.createObjectStore('messages', { keyPath: 'id' });
+        const messages = database.objectStoreNames.contains('messages')
+            ? upgradeTransaction.objectStore('messages')
+            : database.createObjectStore('messages', { keyPath: 'id' });
+        if (!messages.indexNames.contains('byRoomAndCreated')) {
             messages.createIndex('byRoomAndCreated', ['roomId', 'clientCreatedAt'], { unique: false });
+        }
+        if (!messages.indexNames.contains('byRoomCreatedId')) {
+            messages.createIndex('byRoomCreatedId', ['roomId', 'clientCreatedAt', 'id'], { unique: false });
+        }
+        if (!messages.indexNames.contains('bySyncState')) {
             messages.createIndex('bySyncState', 'syncState', { unique: false });
         }
         if (!database.objectStoreNames.contains('outbox')) {
@@ -55,18 +62,21 @@
 
     async function openDatabase(name) {
         const request = indexedDB.open(name, DB_VERSION);
-        request.addEventListener('upgradeneeded', () => ensureSchema(request.result), { once: true });
+        request.addEventListener('upgradeneeded', () => ensureSchema(request.result, request.transaction), { once: true });
         return requestResult(request);
     }
 
-    async function readSnapshot(database) {
+    async function readSnapshot(database, { includeMessages = false } = {}) {
         const requiredStores = ['profiles', 'rooms', 'messages', 'outbox', 'meta'];
         if (requiredStores.some((store) => !database.objectStoreNames.contains(store))) return null;
 
-        const transaction = database.transaction(requiredStores, 'readonly');
+        const stores = includeMessages ? requiredStores : ['profiles', 'rooms', 'outbox', 'meta'];
+        const transaction = database.transaction(stores, 'readonly');
         const profiles = requestResult(transaction.objectStore('profiles').getAll());
         const rooms = requestResult(transaction.objectStore('rooms').getAll());
-        const messages = requestResult(transaction.objectStore('messages').getAll());
+        const messages = includeMessages
+            ? requestResult(transaction.objectStore('messages').getAll())
+            : Promise.resolve([]);
         const outbox = requestResult(transaction.objectStore('outbox').getAll());
         const activeRoom = requestResult(transaction.objectStore('meta').get(META_ACTIVE_ROOM));
         await transactionResult(transaction);
@@ -75,7 +85,10 @@
             profile: (await profiles)[0] ?? null,
             rooms: (await rooms).sort((left, right) => String(right.updatedAt).localeCompare(String(left.updatedAt))),
             messages: (await messages).sort((left, right) => String(left.clientCreatedAt).localeCompare(String(right.clientCreatedAt))),
-            outbox: await outbox,
+            outbox: (await outbox).sort((left, right) => (
+                String(left?.createdAt ?? '').localeCompare(String(right?.createdAt ?? ''))
+                || String(left?.id ?? '').localeCompare(String(right?.id ?? ''))
+            )),
             activeRoomId: (await activeRoom)?.value ?? null
         };
     }
@@ -85,7 +98,7 @@
         const request = indexedDB.open(LEGACY_DB_NAME);
         const database = await requestResult(request);
         try {
-            return await readSnapshot(database);
+            return await readSnapshot(database, { includeMessages: true });
         } finally {
             database.close();
         }
@@ -161,6 +174,48 @@
             };
         }
 
+        async getMessage(messageId) {
+            const transaction = this.#requireDatabase().transaction('messages', 'readonly');
+            const message = requestResult(transaction.objectStore('messages').get(messageId));
+            await transactionResult(transaction);
+            return await message ?? null;
+        }
+
+        async loadNewestMessagePage(roomId, limit = 200) {
+            return this.loadOlderMessagePage(roomId, null, limit);
+        }
+
+        async loadOlderMessagePage(roomId, before = null, limit = 200) {
+            const boundedLimit = Math.max(1, Math.min(500, Number.isFinite(limit) ? Math.floor(limit) : 200));
+            const transaction = this.#requireDatabase().transaction('messages', 'readonly');
+            const index = transaction.objectStore('messages').index('byRoomCreatedId');
+            const room = String(roomId ?? '');
+            const upper = before
+                ? [room, String(before.clientCreatedAt ?? ''), String(before.id ?? '')]
+                : [room, '\uffff', '\uffff'];
+            const range = before
+                ? IDBKeyRange.bound([room, '', ''], upper, false, true)
+                : IDBKeyRange.bound([room, '', ''], upper);
+            const page = [];
+            let hasOlder = false;
+            const request = index.openCursor(range, 'prev');
+            request.addEventListener('success', () => {
+                const cursor = request.result;
+                if (!cursor) return;
+                if (page.length >= boundedLimit) {
+                    hasOlder = true;
+                    return;
+                }
+                page.push(cursor.value);
+                cursor.continue();
+            });
+            await transactionResult(transaction);
+            return {
+                messages: page.reverse(),
+                hasOlder
+            };
+        }
+
         async bootstrap({ profile, room, messages = [], outbox = [] }) {
             const database = this.#requireDatabase();
             const transaction = database.transaction(['profiles', 'rooms', 'messages', 'outbox', 'meta'], 'readwrite');
@@ -185,8 +240,33 @@
         }
 
         async removeRoom(roomId) {
-            const transaction = this.#requireDatabase().transaction('rooms', 'readwrite');
+            const transaction = this.#requireDatabase().transaction(['rooms', 'messages', 'outbox', 'meta'], 'readwrite');
             transaction.objectStore('rooms').delete(roomId);
+
+            const messageIndex = transaction.objectStore('messages').index('byRoomAndCreated');
+            const messageRange = IDBKeyRange.bound([roomId, ''], [roomId, '\uffff']);
+            const messageCursor = messageIndex.openCursor(messageRange);
+            messageCursor.addEventListener('success', () => {
+                const cursor = messageCursor.result;
+                if (!cursor) return;
+                cursor.delete();
+                cursor.continue();
+            });
+
+            const outboxStore = transaction.objectStore('outbox');
+            const outboxRequest = outboxStore.getAll();
+            outboxRequest.addEventListener('success', () => {
+                for (const item of outboxRequest.result ?? []) {
+                    if (item?.roomId === roomId) outboxStore.delete(item.id);
+                }
+            });
+
+            const activeRoomRequest = transaction.objectStore('meta').get(META_ACTIVE_ROOM);
+            activeRoomRequest.addEventListener('success', () => {
+                if (activeRoomRequest.result?.value === roomId) {
+                    transaction.objectStore('meta').put({ key: META_ACTIVE_ROOM, value: null });
+                }
+            });
             await transactionResult(transaction);
         }
 

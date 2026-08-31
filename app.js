@@ -1,9 +1,12 @@
 (() => {
     const LEGACY_STORAGE_KEY = 'emscripten-chat.messages.v1';
     const MAX_LEGACY_MESSAGES = 500;
-    // The API returns 200 messages per page. This protects the browser from a
-    // malformed cursor while still allowing a practical full room history.
-    const MAX_HISTORY_PAGES = 5000;
+    // Keep browser startup and room switches responsive. Older saved messages
+    // remain reachable through explicit, bounded history pages.
+    const HISTORY_PAGE_SIZE = 200;
+    const MAX_REALTIME_BUFFER_EVENTS = 1000;
+    const TIMELINE_INITIAL_WINDOW = 180;
+    const TIMELINE_WINDOW_STEP = 180;
     const HISTORY_CURSOR_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
     const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
     const PENDING_ACCOUNT_PASSWORD_KEY = 'relay.pending-account-password.v1';
@@ -34,7 +37,9 @@
         membersButton: document.getElementById('members-btn'),
         editRoomButton: document.getElementById('edit-room-btn'),
         status: document.getElementById('status'),
+        showEarlierMessagesButton: document.getElementById('show-earlier-messages-btn'),
         chatBox: document.getElementById('chat-box'),
+        jumpToLatestButton: document.getElementById('jump-to-latest-btn'),
         messageForm: document.getElementById('message-form'),
         messageInput: document.getElementById('message-input'),
         sendButton: document.getElementById('send-btn'),
@@ -75,14 +80,33 @@
         roomColorsEnabled: document.getElementById('room-colors-enabled'),
         roomAiUserList: document.getElementById('room-ai-user-list'),
         newAiUserName: document.getElementById('new-ai-user-name'),
+        newAiUserHandle: document.getElementById('new-ai-user-handle'),
         addAiUserButton: document.getElementById('add-ai-user-btn'),
         roomSettingsMemberList: document.getElementById('room-settings-member-list'),
+        moderationControls: document.getElementById('moderation-controls'),
+        openModerationButton: document.getElementById('open-moderation-btn'),
         roomDangerZone: document.getElementById('room-danger-zone'),
         deleteRoomButton: document.getElementById('delete-room-btn'),
         roomFormError: document.getElementById('room-form-error'),
         saveRoomButton: document.getElementById('save-room-btn'),
         closeRoomDialogButton: document.getElementById('close-room-dialog-btn'),
         cancelRoomButton: document.getElementById('cancel-room-btn'),
+        banMemberDialog: document.getElementById('ban-member-dialog'),
+        banMemberForm: document.getElementById('ban-member-form'),
+        banMemberSummary: document.getElementById('ban-member-summary'),
+        banMemberReason: document.getElementById('ban-member-reason'),
+        banMemberDuration: document.getElementById('ban-member-duration'),
+        banMemberFormError: document.getElementById('ban-member-form-error'),
+        confirmBanMemberButton: document.getElementById('confirm-ban-member-btn'),
+        closeBanMemberDialogButton: document.getElementById('close-ban-member-dialog-btn'),
+        cancelBanMemberButton: document.getElementById('cancel-ban-member-btn'),
+        moderationDialog: document.getElementById('moderation-dialog'),
+        moderationDialogNote: document.getElementById('moderation-dialog-note'),
+        roomBanList: document.getElementById('room-ban-list'),
+        roomModerationEventList: document.getElementById('room-moderation-event-list'),
+        refreshModerationButton: document.getElementById('refresh-moderation-btn'),
+        closeModerationDialogButton: document.getElementById('close-moderation-dialog-btn'),
+        cancelModerationButton: document.getElementById('cancel-moderation-btn'),
         joinRoomDialog: document.getElementById('join-room-dialog'),
         joinRoomForm: document.getElementById('join-room-form'),
         joinRoomName: document.getElementById('join-room-name'),
@@ -163,6 +187,7 @@
         profile: null,
         rooms: [],
         messagesByRoom: new Map(),
+        roomHistoryByRoom: new Map(),
         activeRoomId: null,
         cloud: null,
         cloudReady: false,
@@ -182,6 +207,11 @@
         context: 'info',
         members: [],
         aiUsers: [],
+        bans: [],
+        moderationEvents: [],
+        pendingBanMember: null,
+        visibleMessageCountByRoom: new Map(),
+        timelineWasAtBottom: true,
         publicRooms: [],
         friends: [],
         presenceTimer: null,
@@ -245,6 +275,20 @@
 
     function getMessages(roomId) {
         return state.messagesByRoom.get(roomId) ?? [];
+    }
+
+    function roomHistory(roomId) {
+        let history = state.roomHistoryByRoom.get(roomId);
+        if (!history) {
+            history = {
+                cachedOlder: false,
+                cloudOlderCursor: null,
+                cloudHistoryKnown: false,
+                loadingOlder: false
+            };
+            state.roomHistoryByRoom.set(roomId, history);
+        }
+        return history;
     }
 
     function accessLabel(roomOrAccess) {
@@ -492,6 +536,28 @@
         return message;
     }
 
+    function mergeRoomMessages(roomId, messages) {
+        const merged = new Map(getMessages(roomId).map((message) => [message.id, message]));
+        for (const message of messages) merged.set(message.id, message);
+        state.messagesByRoom.set(roomId, Array.from(merged.values()).sort(compareMessages));
+    }
+
+    async function loadCachedRoomMessages(roomId, { replace = false, before = null } = {}) {
+        if (!roomId) return [];
+        const page = before
+            ? await state.repository.loadOlderMessagePage(roomId, before, HISTORY_PAGE_SIZE)
+            : await state.repository.loadNewestMessagePage(roomId, HISTORY_PAGE_SIZE);
+        const messages = Array.isArray(page?.messages) ? page.messages : [];
+        if (replace) {
+            state.messagesByRoom.set(roomId, messages.sort(compareMessages));
+            state.visibleMessageCountByRoom.delete(roomId);
+        } else if (messages.length) {
+            mergeRoomMessages(roomId, messages);
+        }
+        roomHistory(roomId).cachedOlder = Boolean(page?.hasOlder);
+        return messages;
+    }
+
     function legacyMessages() {
         try {
             const saved = JSON.parse(localStorage.getItem(LEGACY_STORAGE_KEY) ?? '[]');
@@ -538,13 +604,27 @@
 
         state.profile = snapshot.profile;
         state.rooms = snapshot.rooms;
-        setMessages(snapshot.messages);
+        state.messagesByRoom = new Map();
+        state.roomHistoryByRoom = new Map();
         state.activeRoomId = state.rooms.some((room) => room.id === snapshot.activeRoomId)
             ? snapshot.activeRoomId
             : (state.rooms[0]?.id ?? null);
 
         if (state.activeRoomId !== snapshot.activeRoomId) {
             await state.repository.saveActiveRoom(state.activeRoomId);
+        }
+
+        if (state.activeRoomId) {
+            await loadCachedRoomMessages(state.activeRoomId, { replace: true });
+        }
+
+        // Pending sends can belong to a room that is not currently open. Keep
+        // their source messages in memory so reconnect cannot mistake them for
+        // orphaned outbox work and discard them.
+        for (const item of snapshot.outbox) {
+            if (item?.operationType !== 'message.send' || typeof item.entityId !== 'string') continue;
+            const queuedMessage = await state.repository.getMessage(item.entityId);
+            if (queuedMessage) mergeRoomMessages(queuedMessage.roomId, [queuedMessage]);
         }
     }
 
@@ -624,7 +704,9 @@
         const createdAt = typeof remote.created_at === 'string' ? remote.created_at : existing?.clientCreatedAt ?? now();
         const authorId = typeof remote.sender_unique_id === 'string'
             ? remote.sender_unique_id
-            : existing?.authorId ?? 'unknown-user';
+            : (typeof remote.ai_user_id === 'string'
+                ? 'ai:' + remote.ai_user_id
+                : existing?.authorId ?? 'unknown-user');
         const canonical = state.engine.createMessage(
             existing?.id ?? 'remote_message_' + remote.id,
             roomId,
@@ -733,7 +815,11 @@
             const meta = document.createElement('span');
             meta.className = 'room-list-meta';
             const role = room.memberRole ? ' · ' + room.memberRole : '';
-            meta.textContent = accessLabel(room) + ' · ' + getMessages(room.id).length + ' messages' + role;
+            const hasLoadedMessages = state.messagesByRoom.has(room.id);
+            const messageSummary = hasLoadedMessages
+                ? getMessages(room.id).length + ' loaded messages'
+                : 'saved history available';
+            meta.textContent = accessLabel(room) + ' · ' + messageSummary + role;
             button.append(name, meta);
             button.addEventListener('click', () => void selectRoom(room.id));
             dom.roomList.appendChild(button);
@@ -765,9 +851,33 @@
         dom.leaveRoomButton.hidden = !remoteRoom(room);
     }
 
-    function renderMessages() {
+    function timelineAtBottom() {
+        return dom.chatBox.scrollHeight - dom.chatBox.scrollTop - dom.chatBox.clientHeight < 72;
+    }
+
+    function visibleMessageCount(room, total) {
+        const saved = state.visibleMessageCountByRoom.get(room.id);
+        if (saved === undefined) return Math.min(total, TIMELINE_INITIAL_WINDOW);
+        return Math.min(total, Math.max(TIMELINE_INITIAL_WINDOW, saved));
+    }
+
+    function hasOlderHistoryAvailable(room, messages) {
+        const history = roomHistory(room.id);
+        if (visibleMessageCount(room, messages.length) < messages.length) return true;
+        if (remoteRoom(room) && state.cloudReady && history.cloudHistoryKnown) {
+            return Boolean(history.cloudOlderCursor);
+        }
+        return Boolean(history.cachedOlder || history.cloudOlderCursor);
+    }
+
+    function renderMessages({ preserveAnchor = false } = {}) {
         const room = getActiveRoom();
+        const priorHeight = dom.chatBox.scrollHeight;
+        const priorTop = dom.chatBox.scrollTop;
+        const wasAtBottom = timelineAtBottom();
         dom.chatBox.replaceChildren();
+        dom.showEarlierMessagesButton.hidden = true;
+        dom.jumpToLatestButton.hidden = true;
         if (!room) {
             const empty = document.createElement('p');
             empty.className = 'empty-state';
@@ -787,18 +897,38 @@
             return;
         }
 
-        for (const message of messages) {
+        const configuredCount = state.visibleMessageCountByRoom.get(room.id);
+        const visibleCount = visibleMessageCount(room, messages.length);
+        state.visibleMessageCountByRoom.set(room.id, visibleCount);
+        const firstVisible = Math.max(0, messages.length - visibleCount);
+        const history = roomHistory(room.id);
+        const hasOlderInMemory = firstVisible > 0;
+        const hasOlderOnDiskOrCloud = hasOlderHistoryAvailable(room, messages);
+        if (hasOlderInMemory || hasOlderOnDiskOrCloud) {
+            dom.showEarlierMessagesButton.hidden = false;
+            dom.showEarlierMessagesButton.disabled = history.loadingOlder;
+            dom.showEarlierMessagesButton.textContent = history.loadingOlder
+                ? 'Loading earlier messages…'
+                : (hasOlderInMemory
+                    ? 'Show ' + Math.min(TIMELINE_WINDOW_STEP, firstVisible) + ' earlier messages'
+                    : 'Load earlier messages');
+        }
+
+        for (const message of messages.slice(firstVisible)) {
             const item = document.createElement('article');
             item.className = 'message';
+            item.dataset.messageId = message.id;
+            const isRoomHelper = message.messageKind === 'ai_user';
+            if (isRoomHelper) item.classList.add('is-room-helper');
             item.dataset.color = room.allowAuthorColors ? (message.authorColorKey ?? 'sky') : 'slate';
             item.dataset.initials = avatarInitials(message.authorDisplayName);
-            if (message.authorId === state.profile?.uniqueId || message.authorId === state.profile?.id) {
+            if (!isRoomHelper && (message.authorId === state.profile?.uniqueId || message.authorId === state.profile?.id)) {
                 item.classList.add('is-self');
             }
 
             const head = document.createElement('div');
             head.className = 'message-head';
-            const canOpenProfile = isCloudUniqueId(message.authorId);
+            const canOpenProfile = !isRoomHelper && isCloudUniqueId(message.authorId);
             const author = document.createElement(canOpenProfile ? 'button' : 'span');
             author.className = 'message-author' + (canOpenProfile ? ' profile-trigger' : '');
             if (canOpenProfile) {
@@ -809,11 +939,21 @@
                     accountKind: message.authorAccountKind
                 }));
             }
-            author.textContent = displayNameWithGuestLabel(message.authorDisplayName, message.authorAccountKind);
+            author.textContent = isRoomHelper
+                ? message.authorDisplayName
+                : displayNameWithGuestLabel(message.authorDisplayName, message.authorAccountKind);
+            const authorMeta = document.createElement('span');
+            authorMeta.className = isRoomHelper ? 'bot-chip' : 'message-unique';
+            if (isRoomHelper) {
+                const helper = state.aiUsers.find((candidate) => candidate.id === message.aiUserId);
+                authorMeta.textContent = helper?.handle ? '@' + helper.handle + ' · helper' : 'Room Helper';
+            } else {
+                authorMeta.textContent = String(message.authorId).startsWith('U-') ? message.authorId : '';
+            }
             const unique = document.createElement('span');
-            unique.className = 'message-unique';
-            unique.textContent = String(message.authorId).startsWith('U-') ? message.authorId : '';
-            head.append(author, unique);
+            unique.className = 'sr-only';
+            unique.textContent = '';
+            head.append(author, authorMeta, unique);
 
             const body = document.createElement('p');
             body.className = 'message-body';
@@ -824,7 +964,70 @@
             item.append(head, body, metadata);
             dom.chatBox.appendChild(item);
         }
+        if (preserveAnchor) {
+            dom.chatBox.scrollTop = priorTop + (dom.chatBox.scrollHeight - priorHeight);
+        } else if (wasAtBottom || configuredCount === undefined) {
+            dom.chatBox.scrollTop = dom.chatBox.scrollHeight;
+        } else {
+            dom.chatBox.scrollTop = priorTop;
+            dom.jumpToLatestButton.hidden = false;
+        }
+        state.timelineWasAtBottom = timelineAtBottom();
+    }
+
+    async function showEarlierMessages() {
+        const room = getActiveRoom();
+        if (!room) return;
+        const messages = getMessages(room.id);
+        const visible = visibleMessageCount(room, messages.length);
+        if (visible < messages.length) {
+            state.visibleMessageCountByRoom.set(room.id, Math.min(messages.length, visible + TIMELINE_WINDOW_STEP));
+            renderMessages({ preserveAnchor: true });
+            return;
+        }
+
+        const history = roomHistory(room.id);
+        if (history.loadingOlder || !hasOlderHistoryAvailable(room, messages)) return;
+        history.loadingOlder = true;
+        renderMessages();
+        try {
+            let loaded = [];
+            if (remoteRoom(room) && state.cloudReady && history.cloudOlderCursor) {
+                const result = await state.cloud.listMessages(room.remoteId, history.cloudOlderCursor);
+                if (!Array.isArray(result?.messages)) {
+                    throw new Error('The cloud chat history response was invalid.');
+                }
+                loaded = await upsertRemoteMessages(result.messages, room.id);
+                const next = result.next_cursor ?? null;
+                if (next !== null && !validHistoryCursor(next)) {
+                    throw new Error('The cloud chat history cursor was invalid.');
+                }
+                history.cloudOlderCursor = next;
+                history.cloudHistoryKnown = true;
+            } else if (history.cachedOlder) {
+                const oldest = getMessages(room.id)[0] ?? null;
+                loaded = await loadCachedRoomMessages(room.id, { before: oldest });
+            }
+
+            const total = getMessages(room.id).length;
+            state.visibleMessageCountByRoom.set(
+                room.id,
+                Math.min(total, Math.max(visible, visible + Math.max(TIMELINE_WINDOW_STEP, loaded.length)))
+            );
+            renderMessages({ preserveAnchor: true });
+        } catch (error) {
+            setStatus('Could not load earlier messages: ' + messageForError(error), true);
+            renderMessages({ preserveAnchor: true });
+        } finally {
+            history.loadingOlder = false;
+            renderMessages({ preserveAnchor: true });
+        }
+    }
+
+    function jumpToLatestMessages() {
         dom.chatBox.scrollTop = dom.chatBox.scrollHeight;
+        state.timelineWasAtBottom = true;
+        dom.jumpToLatestButton.hidden = true;
     }
 
     function renderContextInfo() {
@@ -1237,7 +1440,7 @@
             ban.type = 'button';
             ban.className = 'row-button danger';
             ban.textContent = 'Ban';
-            ban.addEventListener('click', () => void banMember(member));
+            ban.addEventListener('click', () => openBanMemberDialog(member));
             actions.appendChild(ban);
         }
         row.appendChild(actions);
@@ -1275,11 +1478,13 @@
                 const row = document.createElement('div');
                 row.className = 'ai-user-row';
                 const name = document.createElement('span');
-                name.textContent = aiUser.display_name + (aiUser.enabled ? '' : ' · disabled');
+                name.textContent = aiUser.display_name
+                    + (aiUser.handle ? ' · @' + aiUser.handle : '')
+                    + (aiUser.enabled ? '' : ' · disabled');
                 row.appendChild(name);
                 const actions = document.createElement('div');
                 actions.className = 'row-actions';
-                if (canManageAi(room)) {
+                if (canManageAi(room) && remoteRoom(room) && state.cloudReady) {
                     const toggle = document.createElement('button');
                     toggle.type = 'button';
                     toggle.className = 'row-button';
@@ -1297,9 +1502,102 @@
                 dom.roomAiUserList.appendChild(row);
             }
         }
-        const editable = canManageAi(room);
+        const editable = Boolean(canManageAi(room) && remoteRoom(room) && state.cloudReady);
         dom.newAiUserName.disabled = !editable;
+        dom.newAiUserHandle.disabled = !editable;
         dom.addAiUserButton.disabled = !editable;
+    }
+
+    function formatBanExpiry(expiresAt) {
+        return expiresAt ? 'Ends ' + formatDate(expiresAt) : 'Permanent';
+    }
+
+    function moderationActionLabel(action) {
+        return ({
+            room_created: 'Room created',
+            room_settings_updated: 'Room settings updated',
+            moderator_granted: 'Moderator granted',
+            moderator_removed: 'Moderator removed',
+            host_transferred: 'Host transferred',
+            member_removed: 'Member removed',
+            member_banned: 'Member banned',
+            member_unbanned: 'Member unbanned',
+            room_deleted: 'Room deleted',
+            ai_user_added: 'Room Helper added',
+            ai_user_enabled: 'Room Helper enabled',
+            ai_user_disabled: 'Room Helper disabled',
+            ai_user_removed: 'Room Helper removed',
+            ai_user_updated: 'Room Helper updated'
+        })[action] ?? String(action ?? 'Room activity').replace(/_/g, ' ');
+    }
+
+    function moderationEventDetail(event) {
+        const metadata = event?.metadata ?? {};
+        const details = [];
+        if (typeof metadata.reason === 'string' && metadata.reason) details.push('Reason: ' + metadata.reason);
+        if (typeof metadata.expires_at === 'string' && metadata.expires_at) details.push(formatBanExpiry(metadata.expires_at));
+        if (typeof metadata.handle === 'string' && metadata.handle) details.push('@' + metadata.handle);
+        return details.join(' · ');
+    }
+
+    function renderModeration() {
+        dom.roomBanList.replaceChildren();
+        dom.roomModerationEventList.replaceChildren();
+        const room = getActiveRoom();
+        if (!room || !canModerate(room)) return;
+
+        if (!state.bans.length) {
+            const empty = document.createElement('p');
+            empty.className = 'form-help';
+            empty.textContent = 'No active bans in this room.';
+            dom.roomBanList.appendChild(empty);
+        } else {
+            for (const ban of state.bans) {
+                const row = document.createElement('article');
+                row.className = 'moderation-row';
+                const copy = document.createElement('div');
+                const title = document.createElement('strong');
+                title.textContent = ban.display_name + (ban.unique_id ? ' · ' + ban.unique_id : '');
+                const detail = document.createElement('p');
+                detail.textContent = (ban.reason ? 'Reason: ' + ban.reason + ' · ' : '')
+                    + formatBanExpiry(ban.expires_at) + ' · by ' + ban.banned_by_display_name;
+                copy.append(title, detail);
+                const unban = document.createElement('button');
+                unban.type = 'button';
+                unban.className = 'row-button';
+                unban.textContent = 'Unban';
+                unban.disabled = !ban.unique_id;
+                unban.addEventListener('click', () => void unbanMember(ban));
+                row.append(copy, unban);
+                dom.roomBanList.appendChild(row);
+            }
+        }
+
+        if (!state.moderationEvents.length) {
+            const empty = document.createElement('p');
+            empty.className = 'form-help';
+            empty.textContent = 'No moderator activity has been recorded yet.';
+            dom.roomModerationEventList.appendChild(empty);
+        } else {
+            for (const event of state.moderationEvents) {
+                const row = document.createElement('article');
+                row.className = 'moderation-row event';
+                const title = document.createElement('strong');
+                title.textContent = moderationActionLabel(event.action);
+                const copy = document.createElement('p');
+                const subject = event.subject_display_name ? ' · ' + event.subject_display_name : '';
+                copy.textContent = event.actor_display_name + subject + ' · ' + formatDate(event.created_at);
+                const detailText = moderationEventDetail(event);
+                row.append(title, copy);
+                if (detailText) {
+                    const detail = document.createElement('p');
+                    detail.className = 'moderation-detail';
+                    detail.textContent = detailText;
+                    row.appendChild(detail);
+                }
+                dom.roomModerationEventList.appendChild(row);
+            }
+        }
     }
 
     function renderConnection() {
@@ -1339,6 +1637,7 @@
         dom.mobileCreateButton.title = dom.createRoomButton.title;
         dom.metricsButton.hidden = !state.isSiteAdmin;
         dom.metricsButton.disabled = !state.isSiteAdmin;
+        dom.moderationControls.hidden = !(room && remoteRoom(room) && canModerate(room));
     }
 
     function setContext(context) {
@@ -1417,8 +1716,11 @@
         if (state.repositoryScope !== scope) {
             state.rooms = [];
             state.messagesByRoom = new Map();
+            state.roomHistoryByRoom = new Map();
             state.members = [];
             state.aiUsers = [];
+            state.bans = [];
+            state.moderationEvents = [];
             state.activeRoomId = null;
             await state.repository.open(scope, {
                 claimLegacy: !state.auth.userId || state.auth.isAnonymous
@@ -1451,6 +1753,8 @@
             for (const room of removedRemote) {
                 state.rooms = state.rooms.filter((candidate) => candidate.id !== room.id);
                 await state.repository.removeRoom(room.id);
+                state.messagesByRoom.delete(room.id);
+                state.roomHistoryByRoom.delete(room.id);
             }
             if (!state.activeRoomId || !state.rooms.some((room) => room.id === state.activeRoomId)) {
                 state.activeRoomId = state.rooms[0]?.id ?? null;
@@ -1515,16 +1819,14 @@
         state.historyAccumulator = historyAccumulator;
         const realtimeBuffer = [];
         let loadingHistory = true;
-        let before = null;
-        let loadedCount = 0;
-        let lastRenderAt = 0;
         let realtimeError = null;
-        const seenCursors = new Set();
+        let realtimeBufferOverflowed = false;
 
         try {
             await state.cloud.subscribeToRoom(room.remoteId, (event) => {
                 if (loadingHistory) {
-                    realtimeBuffer.push(event);
+                    if (realtimeBuffer.length < MAX_REALTIME_BUFFER_EVENTS) realtimeBuffer.push(event);
+                    else realtimeBufferOverflowed = true;
                     return;
                 }
                 void applyIncomingRoomMessages([event], room.id)
@@ -1558,45 +1860,22 @@
         };
 
         try {
-            for (let page = 0; page < MAX_HISTORY_PAGES; page += 1) {
-                const result = await state.cloud.listMessages(room.remoteId, before);
-                if (!isCurrent()) {
-                    releaseHistoryAccumulator(historyAccumulator);
-                    return;
-                }
-                if (!Array.isArray(result?.messages)) {
-                    throw new Error('The cloud chat history response was invalid.');
-                }
-
-                const imported = await upsertRemoteMessages(result.messages, room.id);
-                loadedCount += imported.length;
-                const next = result.next_cursor ?? null;
-                const timeSinceRender = performance.now() - lastRenderAt;
-                if (isCurrent() && (page === 0 || timeSinceRender >= 350 || next === null)) {
-                    commitHistoryAccumulator(historyAccumulator);
-                    renderRoomList();
-                    renderMessages();
-                    lastRenderAt = performance.now();
-                    setStatus('Loading ' + loadedCount + ' saved message' + (loadedCount === 1 ? '' : 's') + '…');
-                }
-
-                if (next === null) {
-                    before = null;
-                    break;
-                }
-                if (!validHistoryCursor(next)) {
-                    throw new Error('The cloud chat history cursor was invalid.');
-                }
-                const cursorKey = next.created_at + '|' + next.id;
-                if (seenCursors.has(cursorKey)) {
-                    throw new Error('The cloud chat history cursor did not advance.');
-                }
-                seenCursors.add(cursorKey);
-                before = next;
+            const result = await state.cloud.listMessages(room.remoteId);
+            if (!isCurrent()) {
+                releaseHistoryAccumulator(historyAccumulator);
+                return;
             }
-            if (before) {
-                throw new Error('This room has more history than this browser can safely load at once.');
+            if (!Array.isArray(result?.messages)) {
+                throw new Error('The cloud chat history response was invalid.');
             }
+            await upsertRemoteMessages(result.messages, room.id);
+            const next = result.next_cursor ?? null;
+            if (next !== null && !validHistoryCursor(next)) {
+                throw new Error('The cloud chat history cursor was invalid.');
+            }
+            const history = roomHistory(room.id);
+            history.cloudOlderCursor = next;
+            history.cloudHistoryKnown = true;
             if (!isCurrent()) {
                 releaseHistoryAccumulator(historyAccumulator);
                 return;
@@ -1628,9 +1907,11 @@
         renderRoomList();
         renderMessages();
         if (realtimeError) {
-            setStatus('Room loaded. Saved messages are available; live updates are temporarily unavailable.', true);
+            setStatus('Newest saved messages loaded. Live updates are temporarily unavailable; earlier history remains available on request.', true);
         } else if (announce) {
-            setStatus('Room loaded. New messages update automatically.');
+            setStatus(realtimeBufferOverflowed
+                ? 'Newest saved messages loaded. Some live updates arrived during loading; use earlier history if needed.'
+                : 'Newest saved messages loaded. Use earlier history to read back further.');
         }
     }
 
@@ -1640,8 +1921,7 @@
         for (const item of snapshot.outbox) {
             if (expectedEpoch !== state.authEpoch) return;
             if (item.operationType !== 'message.send') continue;
-            const messages = getMessages(item.roomId);
-            const message = messages.find((candidate) => candidate.id === item.entityId);
+            const message = await state.repository.getMessage(item.entityId);
             const room = state.rooms.find((candidate) => candidate.id === item.roomId);
             if (!message || !room || !remoteRoom(room)) {
                 await state.repository.removeOutboxItem(item.id);
@@ -1654,6 +1934,9 @@
                     body: message.body
                 });
                 await upsertRemoteMessage(result.message, room.id);
+                if (Array.isArray(result.ai_replies) && result.ai_replies.length) {
+                    await upsertRemoteMessages(result.ai_replies, room.id);
+                }
                 await state.repository.removeOutboxItem(item.id);
             } catch (error) {
                 if (Number(error?.status) >= 400 && Number(error?.status) < 500) {
@@ -1670,6 +1953,7 @@
         state.historyAccumulator = null;
         if (roomId === state.activeRoomId) {
             const selected = getActiveRoom();
+            await loadCachedRoomMessages(roomId, { replace: true });
             if (remoteRoom(selected) && state.cloudReady) {
                 setStatus('Reloading saved room messages…');
                 try {
@@ -1686,6 +1970,9 @@
         await state.repository.saveActiveRoom(roomId);
         state.members = [];
         state.aiUsers = [];
+        state.bans = [];
+        state.moderationEvents = [];
+        await loadCachedRoomMessages(roomId, { replace: true });
         render();
         const room = getActiveRoom();
         if (remoteRoom(room) && state.cloudReady) {
@@ -1719,19 +2006,30 @@
 
     async function loadRoomDetails() {
         const room = getActiveRoom();
-        if (!room || !remoteRoom(room) || !state.cloudReady) return;
+        if (!room || !remoteRoom(room) || !state.cloudReady) return false;
         try {
-            const [membersResult, aiResult] = await Promise.all([
+            const [membersResult, aiResult, moderationResult] = await Promise.all([
                 state.cloud.listRoomMembers(room.remoteId),
-                state.cloud.listAiUsers(room.remoteId)
+                state.cloud.listAiUsers(room.remoteId),
+                canModerate(room)
+                    ? Promise.all([
+                        state.cloud.listRoomBans(room.remoteId),
+                        state.cloud.listRoomModerationEvents(room.remoteId)
+                    ])
+                    : Promise.resolve([null, null])
             ]);
-            if (getActiveRoom()?.id !== room.id) return;
+            if (getActiveRoom()?.id !== room.id) return false;
             state.members = membersResult.members ?? [];
             state.aiUsers = aiResult.ai_users ?? [];
+            state.bans = moderationResult[0]?.bans ?? [];
+            state.moderationEvents = moderationResult[1]?.events ?? [];
             renderMembers();
             renderAiUsers();
+            renderModeration();
+            return true;
         } catch (error) {
             setStatus('Could not load room details: ' + messageForError(error), true);
+            return false;
         }
     }
 
@@ -2038,8 +2336,8 @@
             messageKind: 'user',
             ...(remoteRoom(room) ? { clientMessageId: cloudUuid() } : {})
         };
+        let outbox = null;
         try {
-            let outbox = null;
             if (remoteRoom(room)) {
                 outbox = {
                     id: createId('outbox'),
@@ -2065,6 +2363,9 @@
                     body: message.body
                 });
                 await upsertRemoteMessage(result.message, room.id);
+                if (Array.isArray(result.ai_replies) && result.ai_replies.length) {
+                    await upsertRemoteMessages(result.ai_replies, room.id);
+                }
                 await state.repository.removeOutboxItem(outbox.id);
                 renderMessages();
                 setStatus('Message delivered.');
@@ -2075,7 +2376,13 @@
             }
         } catch (error) {
             if (remoteRoom(room)) {
-                await saveMessage({ ...message, syncState: 'failed' });
+                const permanentFailure = Number(error?.status) >= 400 && Number(error?.status) < 500;
+                await saveMessage({ ...message, syncState: permanentFailure ? 'failed' : 'pending' });
+                if (permanentFailure && outbox) await state.repository.removeOutboxItem(outbox.id);
+                if (!permanentFailure) {
+                    setStatus('Message saved locally and queued until cloud reconnects.', true);
+                    return;
+                }
             }
             setStatus('Could not send message: ' + messageForError(error), true);
         }
@@ -2431,11 +2738,15 @@
         dom.metricsDialog.showModal();
         try {
             const metrics = (await state.cloud.platformMetrics()).metrics ?? {};
-            dom.metricsNote.textContent = 'Live platform health. Retention is registered-account D1 / D7 / D30.';
+            dom.metricsNote.textContent = 'Live platform health. Online means active in the last '
+                + Math.round((metrics.online_window_seconds ?? 120) / 60) + ' minutes. Retention is registered-account D1 / D7 / D30.';
             dom.metricsGrid.append(
                 metricCard('Online now', metrics.online_total ?? 0),
                 metricCard('Signed in', metrics.online_registered ?? 0),
                 metricCard('Guests', metrics.online_guests ?? 0),
+                metricCard('Registered accounts', metrics.registered_accounts ?? 0),
+                metricCard('Guest identities', metrics.guest_accounts ?? 0),
+                metricCard('Total rooms', metrics.total_rooms ?? 0),
                 metricCard('Active rooms', metrics.active_rooms ?? 0),
                 metricCard('D1 retention', String(metrics.retention?.d1 ?? 0) + '%'),
                 metricCard('D7 retention', String(metrics.retention?.d7 ?? 0) + '%'),
@@ -2483,15 +2794,74 @@
         }
     }
 
-    async function banMember(member) {
+    function closeBanMemberDialog() {
+        state.pendingBanMember = null;
+        if (dom.banMemberDialog.open) dom.banMemberDialog.close();
+    }
+
+    function openBanMemberDialog(member) {
         const room = getActiveRoom();
-        if (!room || !window.confirm('Ban ' + member.display_name + ' from this room?')) return;
+        if (!room || !remoteRoom(room) || !canModerate(room)) return;
+        state.pendingBanMember = member;
+        const roleNote = member.role === 'moderator'
+            ? ' Their moderator role will also be removed before any future rejoin.'
+            : '';
+        dom.banMemberSummary.textContent = 'Ban ' + member.display_name + ' from ' + room.name + '. They can rejoin only if a moderator lifts the ban or its duration ends.' + roleNote;
+        dom.banMemberReason.value = '';
+        dom.banMemberDuration.value = 'permanent';
+        dom.banMemberFormError.textContent = '';
+        dom.banMemberDialog.showModal();
+        window.setTimeout(() => dom.banMemberReason.focus(), 0);
+    }
+
+    async function submitBanMember(event) {
+        event?.preventDefault?.();
+        const room = getActiveRoom();
+        const member = state.pendingBanMember;
+        if (!room || !member || !remoteRoom(room)) return;
+        dom.banMemberFormError.textContent = '';
+        dom.confirmBanMemberButton.disabled = true;
         try {
-            await state.cloud.banMember({ roomId: room.remoteId, uniqueId: member.unique_id });
+            await state.cloud.banMember({
+                roomId: room.remoteId,
+                uniqueId: member.unique_id,
+                reason: dom.banMemberReason.value.trim(),
+                duration: dom.banMemberDuration.value
+            });
+            closeBanMemberDialog();
             await loadRoomDetails();
             setStatus('Member banned.');
         } catch (error) {
-            dom.roomFormError.textContent = messageForError(error);
+            dom.banMemberFormError.textContent = messageForError(error);
+        } finally {
+            dom.confirmBanMemberButton.disabled = false;
+        }
+    }
+
+    async function unbanMember(ban) {
+        const room = getActiveRoom();
+        if (!room || !remoteRoom(room) || !ban?.unique_id) return;
+        if (!window.confirm('Lift the ban for ' + ban.display_name + '? They will need to join the room again.')) return;
+        try {
+            await state.cloud.unbanMember({ roomId: room.remoteId, uniqueId: ban.unique_id });
+            await loadRoomDetails();
+            setStatus('Ban lifted.');
+        } catch (error) {
+            dom.moderationDialogNote.textContent = messageForError(error);
+        }
+    }
+
+    async function openModerationDialog() {
+        const room = getActiveRoom();
+        if (!room || !remoteRoom(room) || !canModerate(room)) return;
+        dom.moderationDialogNote.textContent = 'Loading moderator-only room details…';
+        renderModeration();
+        dom.moderationDialog.showModal();
+        const loaded = await loadRoomDetails();
+        if (loaded) {
+            dom.moderationDialogNote.textContent = 'Active bans and the latest 80 moderation events for ' + room.name + '.';
+        } else {
+            dom.moderationDialogNote.textContent = 'Could not refresh moderator-only room details. Try again.';
         }
     }
 
@@ -2500,10 +2870,12 @@
         const displayName = dom.newAiUserName.value.trim();
         if (!room || !displayName) return;
         try {
-            await state.cloud.addAiUser({ roomId: room.remoteId, displayName });
+            const handle = dom.newAiUserHandle.value.trim().replace(/^@/, '');
+            await state.cloud.addAiUser({ roomId: room.remoteId, displayName, ...(handle ? { handle } : {}) });
             dom.newAiUserName.value = '';
+            dom.newAiUserHandle.value = '';
             await loadRoomDetails();
-            setStatus('AI user added. A provider must still be configured before it can reply.');
+            setStatus('Room Helper added. Mention its @handle with help, brief, topics, rules, or status.');
         } catch (error) {
             dom.roomFormError.textContent = messageForError(error);
         }
@@ -2539,6 +2911,7 @@
             await state.repository.removeRoom(room.id);
             state.rooms = state.rooms.filter((candidate) => candidate.id !== room.id);
             state.messagesByRoom.delete(room.id);
+            state.roomHistoryByRoom.delete(room.id);
             state.activeRoomId = state.rooms[0]?.id ?? null;
             await state.repository.saveActiveRoom(state.activeRoomId);
             await state.cloud.unsubscribe();
@@ -2559,6 +2932,7 @@
             await state.repository.removeRoom(room.id);
             state.rooms = state.rooms.filter((candidate) => candidate.id !== room.id);
             state.messagesByRoom.delete(room.id);
+            state.roomHistoryByRoom.delete(room.id);
             state.activeRoomId = state.rooms[0]?.id ?? null;
             await state.repository.saveActiveRoom(state.activeRoomId);
             closeRoomDialog();
@@ -2610,11 +2984,23 @@
         dom.closeRoomDialogButton.addEventListener('click', closeRoomDialog);
         dom.cancelRoomButton.addEventListener('click', closeRoomDialog);
         dom.addAiUserButton.addEventListener('click', () => void addAiUser());
+        dom.openModerationButton.addEventListener('click', () => void openModerationDialog());
         dom.deleteRoomButton.addEventListener('click', () => void deleteRoom());
         dom.roomDialog.addEventListener('close', () => {
             dom.roomPassword.value = '';
             dom.roomFormError.textContent = '';
         });
+
+        dom.banMemberForm.addEventListener('submit', (event) => void submitBanMember(event));
+        dom.closeBanMemberDialogButton.addEventListener('click', closeBanMemberDialog);
+        dom.cancelBanMemberButton.addEventListener('click', closeBanMemberDialog);
+        dom.banMemberDialog.addEventListener('close', () => {
+            state.pendingBanMember = null;
+            dom.banMemberFormError.textContent = '';
+        });
+        dom.refreshModerationButton.addEventListener('click', () => void loadRoomDetails());
+        dom.closeModerationDialogButton.addEventListener('click', () => dom.moderationDialog.close());
+        dom.cancelModerationButton.addEventListener('click', () => dom.moderationDialog.close());
 
         dom.joinRoomForm.addEventListener('submit', (event) => void joinRoom(event));
         dom.closeJoinRoomDialogButton.addEventListener('click', closeJoinRoomDialog);
@@ -2673,6 +3059,12 @@
         dom.cancelMetricsButton.addEventListener('click', () => dom.metricsDialog.close());
 
         dom.messageForm.addEventListener('submit', (event) => void sendMessage(event));
+        dom.showEarlierMessagesButton.addEventListener('click', showEarlierMessages);
+        dom.jumpToLatestButton.addEventListener('click', jumpToLatestMessages);
+        dom.chatBox.addEventListener('scroll', () => {
+            state.timelineWasAtBottom = timelineAtBottom();
+            if (state.timelineWasAtBottom) dom.jumpToLatestButton.hidden = true;
+        });
         dom.messageInput.addEventListener('input', resizeComposer);
         dom.messageInput.addEventListener('keydown', (event) => {
             if (event.key === 'Enter' && !event.shiftKey) {

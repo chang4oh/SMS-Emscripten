@@ -109,8 +109,10 @@
         </header>
 
         <p id="status" role="status" class="status">Preparing local chat…</p>
+        <button id="show-earlier-messages-btn" class="timeline-control" type="button" hidden>Show earlier messages</button>
         <section id="chat-box" class="chat-box" role="log" aria-live="polite" aria-relevant="additions text"
                  aria-label="Chat messages"></section>
+        <button id="jump-to-latest-btn" class="timeline-control" type="button" hidden>Jump to latest</button>
 
         <form id="message-form" class="message-form">
             <label class="sr-only" for="message-input">Message</label>
@@ -245,11 +247,14 @@
             </div>
             <p class="form-help">AI users are separate from the site assistant. Removing one disables it; its previous messages remain in history.</p>
             <div id="room-ai-user-list" class="ai-user-list"></div>
-            <div class="inline-add">
+            <div class="inline-add ai-user-add">
                 <label class="sr-only" for="new-ai-user-name">AI user display name</label>
-                <input id="new-ai-user-name" type="text" maxlength="40" placeholder="Add an AI user">
+                <input id="new-ai-user-name" type="text" maxlength="40" placeholder="Helper display name">
+                <label class="sr-only" for="new-ai-user-handle">AI user handle</label>
+                <input id="new-ai-user-handle" type="text" maxlength="24" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="@handle (optional)">
                 <button id="add-ai-user-btn" class="compact-button" type="button">Add</button>
             </div>
+            <p class="form-help">Room Helpers are free, deterministic, and mention-only. Use <code>@handle help</code>, <code>brief</code>, <code>topics</code>, <code>rules</code>, or <code>status</code>. They never call an outside AI service.</p>
         </section>
 
         <section class="settings-subsection" aria-labelledby="settings-members-heading">
@@ -262,6 +267,17 @@
             <div id="room-settings-member-list" class="member-list settings-members"></div>
         </section>
 
+        <section id="moderation-controls" class="settings-subsection" hidden>
+            <div class="subsection-heading">
+                <div>
+                    <p class="eyebrow">MODERATION</p>
+                    <h3>Ban management & activity</h3>
+                </div>
+            </div>
+            <p class="form-help">Hosts and moderators can review active bans, lift a ban, and see recent room moderation activity.</p>
+            <button id="open-moderation-btn" class="outline-button" type="button">Open moderation controls</button>
+        </section>
+
         <details id="room-danger-zone" class="danger-zone">
             <summary>Host controls</summary>
             <p>Deleting removes this room from everyone immediately. Chat history remains archived for retention and safety.</p>
@@ -272,6 +288,69 @@
         <div class="dialog-actions">
             <button id="cancel-room-btn" class="button secondary" type="button">Close</button>
             <button id="save-room-btn" class="button primary" type="submit">Create room</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog id="ban-member-dialog" aria-labelledby="ban-member-dialog-title">
+    <form id="ban-member-form" method="dialog">
+        <div class="dialog-heading">
+            <div>
+                <p class="eyebrow">MODERATION</p>
+                <h2 id="ban-member-dialog-title">Ban member</h2>
+            </div>
+            <button id="close-ban-member-dialog-btn" class="icon-button" type="button" aria-label="Close ban dialog">×</button>
+        </div>
+        <p id="ban-member-summary" class="account-summary">Choose a reason and duration.</p>
+        <label for="ban-member-reason">Reason <span class="muted">(optional)</span></label>
+        <textarea id="ban-member-reason" rows="3" maxlength="240" placeholder="Optional context for other moderators"></textarea>
+        <label for="ban-member-duration">Duration</label>
+        <select id="ban-member-duration">
+            <option value="permanent">Permanent</option>
+            <option value="1h">1 hour</option>
+            <option value="24h">24 hours</option>
+            <option value="7d">7 days</option>
+            <option value="30d">30 days</option>
+        </select>
+        <p id="ban-member-form-error" class="form-error" role="alert"></p>
+        <div class="dialog-actions">
+            <button id="cancel-ban-member-btn" class="button secondary" type="button">Cancel</button>
+            <button id="confirm-ban-member-btn" class="danger-button" type="submit">Ban member</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog id="moderation-dialog" aria-labelledby="moderation-dialog-title">
+    <form method="dialog">
+        <div class="dialog-heading">
+            <div>
+                <p class="eyebrow">MODERATION</p>
+                <h2 id="moderation-dialog-title">Room controls</h2>
+            </div>
+            <button id="close-moderation-dialog-btn" class="icon-button" type="button" aria-label="Close moderation controls">×</button>
+        </div>
+        <p id="moderation-dialog-note" class="form-help" role="status">Loading moderator-only room details…</p>
+        <section class="moderation-section" aria-labelledby="active-bans-heading">
+            <div class="subsection-heading">
+                <div>
+                    <p class="eyebrow">ACTIVE BANS</p>
+                    <h3 id="active-bans-heading">Access restrictions</h3>
+                </div>
+                <button id="refresh-moderation-btn" class="icon-button subtle" type="button" aria-label="Refresh moderation details">↻</button>
+            </div>
+            <div id="room-ban-list" class="moderation-list"></div>
+        </section>
+        <section class="moderation-section" aria-labelledby="moderation-activity-heading">
+            <div class="subsection-heading">
+                <div>
+                    <p class="eyebrow">RECENT ACTIVITY</p>
+                    <h3 id="moderation-activity-heading">Moderation log</h3>
+                </div>
+            </div>
+            <div id="room-moderation-event-list" class="moderation-list"></div>
+        </section>
+        <div class="dialog-actions">
+            <button id="cancel-moderation-btn" class="button secondary" type="button">Close</button>
         </div>
     </form>
 </dialog>

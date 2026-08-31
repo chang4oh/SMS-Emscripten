@@ -1283,3 +1283,57 @@ dialog input, dialog select { min-height: 38px; }
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
+
+/* Timeline, Room Helper, and moderator-control refinements. */
+.chat-panel { grid-template-rows: 56px auto auto minmax(0, 1fr) auto auto; }
+.timeline-control {
+    justify-self: center;
+    min-height: 26px;
+    padding: 4px 9px;
+    margin: 3px 0;
+    color: #cbd3ff;
+    font-size: .65rem;
+    font-weight: 720;
+    background: #2b2d31;
+    border: 1px solid rgba(142, 161, 255, .18);
+    border-radius: 999px;
+}
+.timeline-control:hover, .timeline-control:focus-visible { color: #fff; background: #3a3c42; }
+.message.is-room-helper { background: rgba(102, 117, 237, .075); }
+.message.is-room-helper:hover { background: rgba(102, 117, 237, .13); }
+.message.is-room-helper::before { background: linear-gradient(145deg, #8e6ee5, #bb82ea); }
+.bot-chip {
+    padding: 2px 5px;
+    color: #d4cdff;
+    font-size: .57rem;
+    font-weight: 760;
+    letter-spacing: .02em;
+    background: rgba(142, 110, 229, .19);
+    border-radius: 4px;
+}
+.ai-user-add { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) auto; }
+.form-help code { padding: 1px 4px; color: #d4d8ff; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .9em; background: rgba(102, 117, 237, .17); border-radius: 3px; }
+.moderation-section { display: grid; gap: 8px; }
+.moderation-list { display: grid; gap: 6px; max-height: 285px; overflow: auto; }
+.moderation-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px;
+    background: #2b2d31;
+    border: 1px solid rgba(255, 255, 255, .07);
+    border-radius: 7px;
+}
+.moderation-row > div { min-width: 0; }
+.moderation-row strong { display: block; overflow: hidden; color: #f2f3f5; font-size: .72rem; text-overflow: ellipsis; white-space: nowrap; }
+.moderation-row p { margin: 4px 0 0; color: #aeb4bd; font-size: .65rem; line-height: 1.45; }
+.moderation-row.event { display: block; }
+.moderation-row .moderation-detail { color: #c9d1ff; }
+
+@media (max-width: 440px) {
+    .ai-user-add { grid-template-columns: minmax(0, 1fr) auto; }
+    .ai-user-add input:nth-of-type(2) { grid-column: span 2; }
+    .moderation-row { align-items: flex-start; flex-direction: column; }
+    .moderation-row .row-button { align-self: stretch; }
+}
