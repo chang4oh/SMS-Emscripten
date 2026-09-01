@@ -495,6 +495,10 @@
             return this.request('delete_message', payload);
         }
 
+        setMessageReaction(payload) {
+            return this.request('set_message_reaction', payload);
+        }
+
         async #waitForChannel(channel, failureLabel) {
             await new Promise((resolve, reject) => {
                 let settled = false;
@@ -547,7 +551,7 @@
             return result === 'ok';
         }
 
-        async subscribeToRoom(roomId, onMessage, onTyping) {
+        async subscribeToRoom(roomId, onMessage, onTyping, onReaction) {
             const client = this.#createClient();
             if (typeof onMessage !== 'function') throw new Error('A room message listener is required.');
             await this.unsubscribe();
@@ -566,6 +570,23 @@
                         });
                     } catch (error) {
                         console.error('Cloud room message listener failed', error);
+                    }
+                })
+                .on('postgres_changes', {
+                    event: '*',
+                    schema: 'public',
+                    table: 'message_reaction_events',
+                    filter: 'room_id=eq.' + roomId
+                }, (payload) => {
+                    if (typeof onReaction !== 'function') return;
+                    try {
+                        const row = payload.eventType === 'DELETE' ? payload.old : payload.new;
+                        onReaction({
+                            ...(row ?? {}),
+                            _relay_event_type: payload.eventType ?? 'INSERT'
+                        });
+                    } catch (error) {
+                        console.error('Cloud room reaction listener failed', error);
                     }
                 });
             this.#channel = channel;

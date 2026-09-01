@@ -64,6 +64,7 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3
 const TIMESTAMPTZ_CURSOR_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
 const UNIQUE_ID_PATTERN = /^U-[0-9A-F]{12}$/;
 const COLOR_KEYS = new Set(['sky', 'violet', 'rose', 'amber', 'mint', 'coral', 'slate', 'indigo']);
+const REACTION_EMOJIS = new Set(['👍', '❤️', '😂', '🎉', '👀']);
 const AI_HANDLE_PATTERN = /^[a-z][a-z0-9_]{2,23}$/;
 const BAN_DURATIONS: Record<string, number | null> = {
   permanent: null,
@@ -176,6 +177,18 @@ function optionalRoomPassword(value: unknown) {
 function optionalBoolean(value: unknown, field: string) {
   if (value === undefined) return undefined;
   if (typeof value !== 'boolean') throw new RequestError(400, field + ' must be true or false.');
+  return value;
+}
+
+function requiredBoolean(value: unknown, field: string) {
+  if (typeof value !== 'boolean') throw new RequestError(400, field + ' must be true or false.');
+  return value;
+}
+
+function requiredReactionEmoji(value: unknown) {
+  if (typeof value !== 'string' || !REACTION_EMOJIS.has(value)) {
+    throw new RequestError(400, 'Choose one of Relay’s supported reactions.');
+  }
   return value;
 }
 
@@ -324,7 +337,7 @@ function publicRoom(room: Row, member?: Row, user?: User, directPeer?: Row | nul
   return result;
 }
 
-function publicMessage(message: Row, senderProfile: Row | null) {
+function publicMessage(message: Row, senderProfile: Row | null, reactionSummary: Row[] = []) {
   return {
     id: message.id,
     room_id: message.room_id,
@@ -340,6 +353,12 @@ function publicMessage(message: Row, senderProfile: Row | null) {
     ai_user_id: message.ai_user_id,
     created_at: message.created_at,
     edited_at: message.edited_at,
+    reaction_summary: reactionSummary.map((reaction) => ({
+      emoji: reaction.emoji,
+      count: Math.max(0, Number(reaction.count) || 0),
+      reacted_by_me: Boolean(reaction.reacted_by_me),
+      updated_at: reaction.updated_at ?? null,
+    })),
   };
 }
 
@@ -396,6 +415,55 @@ async function profileForUniqueId(uniqueId: string) {
     .maybeSingle();
   if (error) throw new RequestError(500, 'Could not load that profile.');
   return data as Row | null;
+}
+
+// The raw table is readable only by the service role. Convert it to a compact
+// message-local summary before it leaves this function; no reaction actor
+// identifier is returned to the caller.
+async function reactionSummaryForMessages(userId: string, messageIds: string[]) {
+  const ids = Array.from(new Set(messageIds.filter((id) => UUID_PATTERN.test(id))));
+  const summaries = new Map<string, Row[]>();
+  if (!ids.length) return summaries;
+
+  const [eventsResult, ownReactionsResult] = await Promise.all([
+    admin
+      .from('message_reaction_events')
+      .select('message_id, emoji, reaction_count, updated_at')
+      .in('message_id', ids)
+      .gt('reaction_count', 0),
+    admin
+      .from('message_reactions')
+      .select('message_id, emoji')
+      .eq('user_id', userId)
+      .in('message_id', ids)
+      .eq('active', true),
+  ]);
+  if (eventsResult.error || ownReactionsResult.error) {
+    throw new RequestError(500, 'Could not load message reactions.');
+  }
+
+  const ownReactionKeys = new Set((ownReactionsResult.data ?? [])
+    .filter((reaction) => REACTION_EMOJIS.has(reaction.emoji))
+    .map((reaction) => reaction.message_id + ':' + reaction.emoji));
+  const byMessage = new Map<string, Map<string, Row>>();
+  for (const event of eventsResult.data ?? []) {
+    if (!REACTION_EMOJIS.has(event.emoji)) continue;
+    const perEmoji = byMessage.get(event.message_id) ?? new Map<string, Row>();
+    perEmoji.set(event.emoji, {
+      emoji: event.emoji,
+      count: Math.max(0, Number(event.reaction_count) || 0),
+      reacted_by_me: ownReactionKeys.has(event.message_id + ':' + event.emoji),
+      updated_at: event.updated_at ?? null,
+    });
+    byMessage.set(event.message_id, perEmoji);
+  }
+
+  for (const [messageId, perEmoji] of byMessage) {
+    summaries.set(messageId, Array.from(REACTION_EMOJIS)
+      .map((emoji) => perEmoji.get(emoji))
+      .filter((summary): summary is Row => Boolean(summary)));
+  }
+  return summaries;
 }
 
 async function activeMembership(roomId: string, userId: string) {
@@ -904,12 +972,20 @@ async function listMessages(user: User, payload: Payload) {
     if (profileError) throw new RequestError(500, 'Could not prepare message identities.');
     for (const profile of profiles ?? []) profilesBySender.set(profile.user_id, profile as Row);
   }
+  const reactionsByMessage = await reactionSummaryForMessages(
+    user.id,
+    page.map((message: Row) => message.id),
+  );
 
   const oldest = page[page.length - 1] ?? null;
 
   return {
     messages: page
-      .map((message: Row) => publicMessage(message, profilesBySender.get(message.sender_id) ?? null))
+      .map((message: Row) => publicMessage(
+        message,
+        profilesBySender.get(message.sender_id) ?? null,
+        reactionsByMessage.get(message.id) ?? [],
+      ))
       .reverse(),
     next_cursor: hasMore && oldest
       ? { created_at: oldest.created_at, id: oldest.id }
@@ -964,7 +1040,8 @@ async function sendMessage(user: User, payload: Payload) {
   if (existingError) throw new RequestError(500, 'Could not check the message request.');
   if (existing) {
     const aiReplies = await processAiReplyJobs(roomId, existing.id);
-    return { message: publicMessage(existing, profile), ai_replies: aiReplies };
+    const reactions = await reactionSummaryForMessages(user.id, [existing.id]);
+    return { message: publicMessage(existing, profile, reactions.get(existing.id) ?? []), ai_replies: aiReplies };
   }
 
   const thirtySecondsAgo = new Date(Date.now() - 30_000).toISOString();
@@ -1028,7 +1105,86 @@ async function editMessage(user: User, payload: Payload) {
     .maybeSingle();
   if (error) throw new RequestError(500, 'Could not edit that message.');
   if (!edited) throw new RequestError(409, 'That message changed before the edit could be saved.');
-  return { message: publicMessage(edited as Row, await profileFor(user.id)) };
+  const reactions = await reactionSummaryForMessages(user.id, [messageId]);
+  return { message: publicMessage(edited as Row, await profileFor(user.id), reactions.get(messageId) ?? []) };
+}
+
+// `active` is deliberately a requested end state instead of a server-side
+// toggle. A retry from a poor connection stays idempotent.
+async function setMessageReaction(user: User, payload: Payload) {
+  const roomId = requiredUuid(payload.roomId, 'Room');
+  const messageId = requiredUuid(payload.messageId, 'Message');
+  const emoji = requiredReactionEmoji(payload.emoji);
+  const active = requiredBoolean(payload.active, 'Reaction state');
+  await activeMembership(roomId, user.id);
+  await ensureNotBanned(roomId, user.id);
+  await availableRoomById(roomId);
+
+  const { data: message, error: messageError } = await admin
+    .from('messages')
+    .select('id, room_id, deleted_at')
+    .eq('id', messageId)
+    .eq('room_id', roomId)
+    .maybeSingle();
+  if (messageError) throw new RequestError(500, 'Could not load that message.');
+  if (!message || message.deleted_at) throw new RequestError(404, 'That message is no longer available.');
+
+  const { data: existing, error: existingError } = await admin
+    .from('message_reactions')
+    .select('message_id, user_id, emoji, active')
+    .eq('message_id', messageId)
+    .eq('user_id', user.id)
+    .eq('emoji', emoji)
+    .maybeSingle();
+  if (existingError) throw new RequestError(500, 'Could not check that reaction.');
+
+  const currentActive = Boolean(existing?.active);
+  if (currentActive !== active) {
+    const thirtySecondsAgo = new Date(Date.now() - 30_000).toISOString();
+    const { count, error: rateError } = await admin
+      .from('message_reactions')
+      .select('message_id', { count: 'exact', head: true })
+      .eq('user_id', user.id)
+      .gte('updated_at', thirtySecondsAgo);
+    if (rateError) throw new RequestError(500, 'Could not check the reaction rate.');
+    if ((count ?? 0) >= 60) throw new RequestError(429, 'Please wait a moment before changing more reactions.');
+
+    const updatedAt = new Date().toISOString();
+    const mutation = active
+      ? admin
+        .from('message_reactions')
+        .upsert({
+          message_id: messageId,
+          user_id: user.id,
+          emoji,
+          active: true,
+          updated_at: updatedAt,
+        }, { onConflict: 'message_id,user_id,emoji' })
+        .select('message_id')
+        .maybeSingle()
+      : admin
+        .from('message_reactions')
+        .update({ active: false, updated_at: updatedAt })
+        .eq('message_id', messageId)
+        .eq('user_id', user.id)
+        .eq('emoji', emoji)
+        .eq('active', true)
+        .select('message_id')
+        .maybeSingle();
+    const { data: savedReaction, error: reactionError } = await mutation;
+    if (reactionError) throw new RequestError(400, 'Could not save that reaction.');
+    if (!savedReaction && active) throw new RequestError(409, 'That reaction changed before it could be saved.');
+  }
+
+  const reactions = await reactionSummaryForMessages(user.id, [messageId]);
+  const summary = reactions.get(messageId) ?? [];
+  const reaction = summary.find((entry) => entry.emoji === emoji) ?? {
+    emoji,
+    count: 0,
+    reacted_by_me: false,
+    updated_at: null,
+  };
+  return { message_id: messageId, reactions: summary, reaction };
 }
 
 async function deleteMessage(user: User, payload: Payload) {
@@ -1939,6 +2095,8 @@ Deno.serve(async (request) => {
         return json(request, await sendMessage(user, payload), 201);
       case 'edit_message':
         return json(request, await editMessage(user, payload));
+      case 'set_message_reaction':
+        return json(request, await setMessageReaction(user, payload));
       case 'delete_message':
         return json(request, await deleteMessage(user, payload));
       case 'update_profile':

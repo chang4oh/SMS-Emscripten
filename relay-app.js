@@ -4,6 +4,7 @@
         sky: '#62b8ff', violet: '#ae88ff', rose: '#fb87a5', amber: '#f3c665',
         mint: '#51d9b5', coral: '#ff987b', slate: '#aeb7ca', indigo: '#8588ff'
     };
+    const REACTION_OPTIONS = ['👍', '❤️', '😂', '🎉', '👀'];
 
     const byId = (id) => document.getElementById(id);
     const dom = {
@@ -22,6 +23,7 @@
         profileViewDialog: byId('profile-view-dialog'), profileViewContent: byId('profile-view-content'), profileViewError: byId('profile-view-error'),
         directDialog: byId('direct-dialog'), directSearch: byId('direct-search-input'), directPickerList: byId('direct-picker-list'),
         editMessageDialog: byId('edit-message-dialog'), editMessageForm: byId('edit-message-form'), editMessageBody: byId('edit-message-body'), editMessageError: byId('edit-message-error'), saveEditMessage: byId('save-edit-message-dialog'),
+        reactionDialog: byId('reaction-dialog'), reactionOptions: byId('reaction-options'), reactionError: byId('reaction-error'),
         commandDialog: byId('command-dialog'), commandInput: byId('command-input'), commandResults: byId('command-results'),
         settingsDialog: byId('settings-dialog'), settingsForm: byId('settings-form'), settingsPermissionNote: byId('settings-permission-note'), settingsRoomName: byId('settings-room-name'), settingsRoomAccess: byId('settings-room-access'), settingsPasswordWrap: byId('settings-password-wrap'), settingsRoomPassword: byId('settings-room-password'), settingsRoomColors: byId('settings-room-colors'), settingsRoomAssistant: byId('settings-room-assistant'), settingsRoomAiUser: byId('settings-room-ai-user'), settingsTypingPreview: byId('settings-typing-preview'), settingsError: byId('settings-dialog-error'), saveSettings: byId('save-settings-dialog'), aiUserManagement: byId('ai-user-management'), aiUserList: byId('ai-user-list'), aiUserDisplayName: byId('ai-user-display-name'), aiUserHandle: byId('ai-user-handle'), addAiUser: byId('add-ai-user'), roomSafetyManagement: byId('room-safety-management'), roomBanList: byId('room-ban-list'), roomActivityManagement: byId('room-activity-management'), roomActivityList: byId('room-activity-list'), leaveRoomPanel: byId('leave-room-panel'), hostDeleteRoomPanel: byId('host-delete-room-panel'), platformCloseRoomPanel: byId('platform-close-room-panel'), platformCloseReason: byId('platform-close-reason'),
         metricsDialog: byId('metrics-dialog'), metricsGrid: byId('metrics-grid'), guideDialog: byId('guide-dialog'), guideContent: byId('guide-content')
@@ -65,6 +67,7 @@
         draftsByRoom: new Map(),
         moderationByRoom: new Map(),
         editingMessage: null,
+        reactingMessage: null,
         peopleReturnFocus: null,
         mobileDrawerReturnFocus: null,
         mobileDrawerOpen: false
@@ -177,6 +180,7 @@
         state.draftsByRoom.clear();
         state.moderationByRoom.clear();
         state.editingMessage = null;
+        state.reactingMessage = null;
         state.peopleReturnFocus = null;
         state.mobileDrawerReturnFocus = null;
         state.mobileDrawerOpen = false;
@@ -333,6 +337,37 @@
         };
     }
 
+    function reactionUpdatedAt(value) {
+        const timestamp = new Date(value ?? 0).getTime();
+        return Number.isFinite(timestamp) ? timestamp : 0;
+    }
+
+    function mapReactionState(remote) {
+        if (!Array.isArray(remote)) return null;
+        const byEmoji = new Map();
+        for (const reaction of remote) {
+            if (!REACTION_OPTIONS.includes(reaction?.emoji)) continue;
+            byEmoji.set(reaction.emoji, {
+                emoji: reaction.emoji,
+                count: Math.max(0, Number(reaction.count) || 0),
+                reactedByMe: Boolean(reaction.reacted_by_me),
+                updatedAt: reaction.updated_at ?? null
+            });
+        }
+        return REACTION_OPTIONS.map((emoji) => byEmoji.get(emoji)).filter(Boolean);
+    }
+
+    function mergeReactionStates(current = [], incoming = []) {
+        const byEmoji = new Map((current ?? []).map((reaction) => [reaction.emoji, reaction]));
+        for (const reaction of incoming ?? []) {
+            const previous = byEmoji.get(reaction.emoji);
+            if (!previous || reactionUpdatedAt(reaction.updatedAt) >= reactionUpdatedAt(previous.updatedAt)) {
+                byEmoji.set(reaction.emoji, reaction);
+            }
+        }
+        return REACTION_OPTIONS.map((emoji) => byEmoji.get(emoji)).filter(Boolean);
+    }
+
     function mapMessage(remote) {
         const accountKind = remote?.author_account_kind === 'registered'
             ? 'registered'
@@ -349,7 +384,8 @@
             body: remote.body ?? '',
             createdAt: remote.created_at ?? new Date().toISOString(),
             editedAt: remote.edited_at ?? null,
-            deletedAt: remote.deleted_at ?? null
+            deletedAt: remote.deleted_at ?? null,
+            reactionState: mapReactionState(remote?.reaction_summary)
         };
     }
 
@@ -377,6 +413,14 @@
                 map.delete(message.id);
                 removedIds.push(message.id);
             } else {
+                const existing = map.get(message.id);
+                if (existing) {
+                    message.reactionState = message.reactionState === null
+                        ? (existing.reactionState ?? [])
+                        : mergeReactionStates(existing.reactionState, message.reactionState);
+                } else if (message.reactionState === null) {
+                    message.reactionState = [];
+                }
                 map.set(message.id, message);
             }
         }
@@ -744,8 +788,26 @@
         return isOwnMessage(message) || Boolean(room && roomCapabilities(room).can_moderate);
     }
 
+    function reactionFor(message, emoji) {
+        return (message?.reactionState ?? []).find((reaction) => reaction.emoji === emoji) ?? null;
+    }
+
+    function renderMessageReactions(message) {
+        const reactions = (message.reactionState ?? []).filter((reaction) => reaction.count > 0);
+        if (!reactions.length) return null;
+        const bar = element('div', { className: 'message-reactions', ariaLabel: 'Message reactions' });
+        for (const reaction of reactions) {
+            const label = reaction.emoji + ' ' + reaction.count;
+            const action = reaction.reactedByMe ? 'Remove your ' + reaction.emoji + ' reaction' : 'Add ' + reaction.emoji + ' reaction';
+            bar.append(button(label, 'reaction-chip' + (reaction.reactedByMe ? ' is-mine' : ''), () => {
+                void setMessageReaction(message, reaction.emoji, !reaction.reactedByMe);
+            }, { ariaLabel: action, title: action }));
+        }
+        return bar;
+    }
+
     function renderMessageActions(message) {
-        const actions = [];
+        const actions = [button('React', 'message-action-button', () => openReactionPicker(message), { ariaLabel: 'Add a reaction' })];
         if (isOwnMessage(message)) {
             actions.push(button('Edit', 'message-action-button', () => openEditMessage(message), { ariaLabel: 'Edit message' }));
         }
@@ -778,6 +840,8 @@
         const actions = renderMessageActions(message);
         if (actions) meta.append(actions);
         body.append(meta, element('p', { className: 'message-text', text: message.body }));
+        const reactions = renderMessageReactions(message);
+        if (reactions) body.append(reactions);
         group.append(avatar, body);
         return group;
     }
@@ -789,7 +853,10 @@
         if (message.editedAt) messageLine.append(element('span', { className: 'message-edited-label', text: 'edited' }));
         const actions = renderMessageActions(message);
         if (actions) messageLine.append(actions);
-        line.append(element('span'), element('div', { className: 'message-body' }, messageLine));
+        const body = element('div', { className: 'message-body' }, messageLine);
+        const reactions = renderMessageReactions(message);
+        if (reactions) body.append(reactions);
+        line.append(element('span'), body);
         return line;
     }
 
@@ -1048,6 +1115,100 @@
         }
     }
 
+    function storedMessage(roomId, messageId) {
+        return state.messagesByRoom.get(roomId)?.get(messageId) ?? null;
+    }
+
+    function reactionMessage() {
+        const pending = state.reactingMessage;
+        return pending ? storedMessage(pending.roomId, pending.messageId) : null;
+    }
+
+    function applyReactionSummary(roomId, messageId, summary) {
+        const message = storedMessage(roomId, messageId);
+        const incoming = mapReactionState(summary);
+        if (!message || incoming === null) return false;
+        message.reactionState = mergeReactionStates(message.reactionState, incoming);
+        void state.store?.saveMessages(messagesFor(roomId));
+        return true;
+    }
+
+    function applyReactionEvent(roomId, event) {
+        const messageId = event?.message_id;
+        const emoji = event?.emoji;
+        if (typeof messageId !== 'string' || !REACTION_OPTIONS.includes(emoji)) return false;
+        const message = storedMessage(roomId, messageId);
+        if (!message) return false;
+        const current = reactionFor(message, emoji);
+        const incoming = {
+            emoji,
+            count: event?._relay_event_type === 'DELETE' ? 0 : Math.max(0, Number(event?.reaction_count) || 0),
+            reactedByMe: current?.reactedByMe ?? false,
+            updatedAt: event?.updated_at ?? new Date().toISOString()
+        };
+        if (current && reactionUpdatedAt(current.updatedAt) > reactionUpdatedAt(incoming.updatedAt)) return false;
+        message.reactionState = mergeReactionStates(message.reactionState, [incoming]);
+        void state.store?.saveMessages(messagesFor(roomId));
+        return true;
+    }
+
+    function renderReactionPicker() {
+        const message = reactionMessage();
+        dom.reactionOptions.replaceChildren();
+        if (!message) {
+            dom.reactionOptions.append(element('p', { className: 'field-help', text: 'That message is no longer available.' }));
+            return;
+        }
+        for (const emoji of REACTION_OPTIONS) {
+            const reaction = reactionFor(message, emoji);
+            const active = Boolean(reaction?.reactedByMe);
+            const label = active ? 'Remove ' + emoji : 'Add ' + emoji;
+            dom.reactionOptions.append(button(emoji, 'reaction-picker-button' + (active ? ' is-active' : ''), () => {
+                void setMessageReaction(message, emoji, !active);
+            }, { ariaLabel: label, title: label }));
+        }
+    }
+
+    function openReactionPicker(message) {
+        const room = activeRoom();
+        if (!room || message.roomId !== room.id) return;
+        state.reactingMessage = { roomId: room.id, messageId: message.id };
+        dom.reactionError.textContent = '';
+        renderReactionPicker();
+        if (!dom.reactionDialog.open) dom.reactionDialog.showModal();
+    }
+
+    function closeReactionPicker() {
+        state.reactingMessage = null;
+        if (dom.reactionDialog.open) dom.reactionDialog.close();
+    }
+
+    async function setMessageReaction(message, emoji, active) {
+        const room = activeRoom();
+        if (!room || message.roomId !== room.id || !REACTION_OPTIONS.includes(emoji)) return;
+        const current = storedMessage(room.id, message.id);
+        if (!current) return;
+        const viewport = captureRoomViewport(room.id);
+        const controls = Array.from(dom.reactionOptions.querySelectorAll('button'));
+        controls.forEach((control) => { control.disabled = true; });
+        try {
+            const result = await state.cloud.setMessageReaction({
+                roomId: room.remoteId,
+                messageId: current.id,
+                emoji,
+                active: Boolean(active)
+            });
+            applyReactionSummary(room.id, current.id, result?.reactions ?? []);
+            renderView({ room: { viewport, scrollBehavior: 'preserve' } });
+            if (dom.reactionDialog.open) renderReactionPicker();
+        } catch (error) {
+            if (dom.reactionDialog.open) dom.reactionError.textContent = errorMessage(error);
+            else setStatus('Reaction could not be saved. ' + errorMessage(error), true);
+        } finally {
+            controls.forEach((control) => { control.disabled = false; });
+        }
+    }
+
     async function queueReconcile(snapshot) {
         state.reconcilePromise = state.reconcilePromise.catch(() => {}).then(() => reconcileAuth(snapshot));
         return state.reconcilePromise;
@@ -1152,6 +1313,11 @@
             }, (event) => {
                 if (state.route !== 'room' || state.activeRoomId !== room.id) return;
                 receiveTyping(room, event);
+            }, (event) => {
+                if (state.route !== 'room' || state.activeRoomId !== room.id) return;
+                const viewport = captureRoomViewport(room.id);
+                if (!applyReactionEvent(room.id, event)) return;
+                renderView({ room: { viewport, scrollBehavior: 'preserve' } });
             });
             const [result, membersResult] = await Promise.all([
                 state.cloud.listMessages(room.remoteId),
@@ -2150,6 +2316,9 @@
         byId('close-edit-message-dialog').addEventListener('click', closeEditMessage);
         byId('cancel-edit-message-dialog').addEventListener('click', closeEditMessage);
         dom.editMessageDialog.addEventListener('close', () => { state.editingMessage = null; });
+        byId('close-reaction-dialog').addEventListener('click', closeReactionPicker);
+        byId('cancel-reaction-dialog').addEventListener('click', closeReactionPicker);
+        dom.reactionDialog.addEventListener('close', () => { state.reactingMessage = null; });
         byId('close-guide-dialog').addEventListener('click', () => dom.guideDialog.close());
         byId('close-guide-dialog-secondary').addEventListener('click', () => dom.guideDialog.close());
 
