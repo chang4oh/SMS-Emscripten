@@ -379,6 +379,14 @@
             });
         }
 
+        listInbox() {
+            return this.request('list_inbox');
+        }
+
+        markRoomRead(roomId) {
+            return this.request('mark_room_read', { roomId });
+        }
+
         sendMessage(payload) {
             return this.request('send_message', payload);
         }

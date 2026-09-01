@@ -917,6 +917,34 @@ async function listMessages(user: User, payload: Payload) {
   };
 }
 
+async function listInbox(user: User) {
+  const { data, error } = await admin.rpc('room_inbox_summary', {
+    p_user_id: user.id,
+  });
+  if (error) throw new RequestError(500, 'Could not load your inbox activity.');
+
+  return {
+    rooms: (data ?? []).map((row: Row) => ({
+      room_id: row.room_id,
+      unread_count: Math.max(0, Number(row.unread_count) || 0),
+      last_message_at: typeof row.last_message_at === 'string' ? row.last_message_at : null,
+    })),
+  };
+}
+
+async function markRoomRead(user: User, payload: Payload) {
+  const roomId = requiredUuid(payload.roomId, 'Room');
+  await activeMembership(roomId, user.id);
+  await ensureNotBanned(roomId, user.id);
+  await availableRoomById(roomId);
+  const { error } = await admin.rpc('mark_room_read', {
+    p_user_id: user.id,
+    p_room_id: roomId,
+  });
+  if (error) throw new RequestError(500, 'Could not update the room read state.');
+  return { marked: true };
+}
+
 async function sendMessage(user: User, payload: Payload) {
   const roomId = requiredUuid(payload.roomId, 'Room');
   const clientMessageId = requiredUuid(payload.clientMessageId, 'Message');
@@ -1809,6 +1837,10 @@ Deno.serve(async (request) => {
         return json(request, await createDirectConversation(user, payload), 201);
       case 'list_messages':
         return json(request, await listMessages(user, payload));
+      case 'list_inbox':
+        return json(request, await listInbox(user));
+      case 'mark_room_read':
+        return json(request, await markRoomRead(user, payload));
       case 'send_message':
         return json(request, await sendMessage(user, payload), 201);
       case 'update_profile':

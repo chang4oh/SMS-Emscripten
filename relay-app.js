@@ -1,5 +1,4 @@
 (() => {
-    const HISTORY_PAGE_SIZE = 200;
     const PASSWORD_MAX_UTF8_BYTES = 72;
     const COLOR_VALUES = {
         sky: '#62b8ff', violet: '#ae88ff', rose: '#fb87a5', amber: '#f3c665',
@@ -8,21 +7,23 @@
 
     const byId = (id) => document.getElementById(id);
     const dom = {
-        auth: byId('relay-auth'), app: byId('relay-app'), authTitle: byId('auth-title'), authCopy: byId('auth-copy'), authAlert: byId('auth-alert'),
+        auth: byId('relay-auth'), app: byId('relay-app'), rail: document.querySelector('.relay-rail'), sidebar: document.querySelector('.relay-sidebar'), main: document.querySelector('.relay-main'), bottomNav: document.querySelector('.relay-bottom-nav'), authTitle: byId('auth-title'), authCopy: byId('auth-copy'), authAlert: byId('auth-alert'),
         authSignInForm: byId('auth-sign-in-form'), authSignUpForm: byId('auth-sign-up-form'), authRecoveryForm: byId('auth-recovery-form'), authNewPasswordForm: byId('auth-new-password-form'),
         signInEmail: byId('auth-sign-in-email'), signInPassword: byId('auth-sign-in-password'), signUpEmail: byId('auth-sign-up-email'), signUpDisplayName: byId('auth-sign-up-display-name'), signUpPassword: byId('auth-sign-up-password'), signUpPasswordConfirm: byId('auth-sign-up-password-confirm'), recoveryEmail: byId('auth-recovery-email'), newPassword: byId('auth-new-password'), newPasswordConfirm: byId('auth-new-password-confirm'),
         forgotPassword: byId('auth-forgot-password'), showSignUp: byId('auth-show-sign-up'), showSignIn: byId('auth-show-sign-in'), backToSignIn: byId('auth-back-to-sign-in'), googleSignIn: byId('auth-google-sign-in'), googleSignUp: byId('auth-google-sign-up'),
         roomList: byId('room-list'), directList: byId('direct-list'), emptyRoomList: byId('empty-room-list'), emptyDirectList: byId('empty-direct-list'),
         profileName: byId('profile-name'), profileUniqueId: byId('profile-unique-id'), profileAvatar: byId('profile-avatar'), railProfileInitials: byId('rail-profile-initials'),
-        railButtons: [byId('nav-home'), byId('nav-inbox'), byId('nav-discover')], sidebarPageButtons: [byId('sidebar-home'), byId('sidebar-friends'), byId('sidebar-inbox')],
+        railButtons: [byId('nav-home'), byId('nav-inbox'), byId('nav-discover')], sidebarPageButtons: [byId('sidebar-home'), byId('sidebar-friends'), byId('sidebar-inbox'), byId('sidebar-discover')],
         inboxBadge: byId('inbox-badge'), friendRequestBadge: byId('friend-request-badge'), adminMetricsButton: byId('admin-metrics-button'),
-        relayHeader: byId('relay-header'), headerMark: byId('header-mark'), headerKicker: byId('header-kicker'), headerTitle: byId('header-title'), headerPeopleButton: byId('header-people-button'), headerSettingsButton: byId('header-settings-button'), headerSearchButton: byId('header-search-button'),
-        status: byId('relay-status'), view: byId('relay-view'), people: byId('relay-people'), peopleRoomName: byId('people-room-name'), peopleContent: byId('people-content'),
+        relayHeader: byId('relay-header'), headerMark: byId('header-mark'), headerKicker: byId('header-kicker'), headerTitle: byId('header-title'), headerPeopleButton: byId('header-people-button'), headerSettingsButton: byId('header-settings-button'), headerSearchButton: byId('header-search-button'), headerGuideButton: byId('header-guide-button'),
+        status: byId('relay-status'), announcer: byId('relay-announcer'), view: byId('relay-view'), people: byId('relay-people'), peopleRoomName: byId('people-room-name'), peopleContent: byId('people-content'), peopleDrawerScrim: byId('people-drawer-scrim'), mobileDrawerScrim: byId('mobile-drawer-scrim'), mobileRooms: byId('mobile-rooms'), mobileNavButtons: [byId('mobile-home'), byId('mobile-rooms'), byId('mobile-friends'), byId('mobile-create'), byId('mobile-inbox'), byId('mobile-profile')],
         roomDialog: byId('room-dialog'), roomForm: byId('room-form'), roomDialogTitle: byId('room-dialog-title'), roomDialogKicker: byId('room-dialog-kicker'), roomDialogMode: byId('room-dialog-mode'), roomCreateFields: byId('room-create-fields'), roomJoinFields: byId('room-join-fields'), roomNameInput: byId('room-name-input'), roomAccessInput: byId('room-access-input'), roomPasswordWrap: byId('room-password-wrap'), roomPasswordInput: byId('room-password-input'), roomColorsInput: byId('room-colors-input'), roomAssistantInput: byId('room-assistant-input'), roomAiUserInput: byId('room-ai-user-input'), joinRoomNameInput: byId('join-room-name-input'), joinRoomPasswordInput: byId('join-room-password-input'), roomDialogError: byId('room-dialog-error'), submitRoomDialog: byId('submit-room-dialog'),
         profileDialog: byId('profile-dialog'), profileForm: byId('profile-form'), profileDialogAvatar: byId('profile-dialog-avatar'), profileDialogCurrentName: byId('profile-dialog-current-name'), profileDialogCurrentId: byId('profile-dialog-current-id'), profileDisplayName: byId('profile-display-name-input'), profileColor: byId('profile-color-input'), profileShowCreated: byId('profile-show-created-input'), profileShowAliases: byId('profile-show-aliases-input'), profileVisibility: byId('profile-visibility-input'), profileError: byId('profile-dialog-error'), platformAdminPanel: byId('platform-admin-panel'), platformAdminList: byId('platform-admin-list'), platformAdminAssign: byId('platform-admin-assign'), platformAdminUniqueId: byId('platform-admin-unique-id'),
+        profileViewDialog: byId('profile-view-dialog'), profileViewContent: byId('profile-view-content'), profileViewError: byId('profile-view-error'),
+        directDialog: byId('direct-dialog'), directSearch: byId('direct-search-input'), directPickerList: byId('direct-picker-list'),
         commandDialog: byId('command-dialog'), commandInput: byId('command-input'), commandResults: byId('command-results'),
-        settingsDialog: byId('settings-dialog'), settingsForm: byId('settings-form'), settingsPermissionNote: byId('settings-permission-note'), settingsRoomName: byId('settings-room-name'), settingsRoomAccess: byId('settings-room-access'), settingsPasswordWrap: byId('settings-password-wrap'), settingsRoomPassword: byId('settings-room-password'), settingsRoomColors: byId('settings-room-colors'), settingsRoomAssistant: byId('settings-room-assistant'), settingsRoomAiUser: byId('settings-room-ai-user'), settingsTypingPreview: byId('settings-typing-preview'), settingsError: byId('settings-dialog-error'), saveSettings: byId('save-settings-dialog'), aiUserManagement: byId('ai-user-management'), aiUserList: byId('ai-user-list'), aiUserDisplayName: byId('ai-user-display-name'), aiUserHandle: byId('ai-user-handle'), addAiUser: byId('add-ai-user'), roomSafetyManagement: byId('room-safety-management'), roomBanList: byId('room-ban-list'), hostDeleteRoomPanel: byId('host-delete-room-panel'), platformCloseRoomPanel: byId('platform-close-room-panel'), platformCloseReason: byId('platform-close-reason'),
-        metricsDialog: byId('metrics-dialog'), metricsGrid: byId('metrics-grid')
+        settingsDialog: byId('settings-dialog'), settingsForm: byId('settings-form'), settingsPermissionNote: byId('settings-permission-note'), settingsRoomName: byId('settings-room-name'), settingsRoomAccess: byId('settings-room-access'), settingsPasswordWrap: byId('settings-password-wrap'), settingsRoomPassword: byId('settings-room-password'), settingsRoomColors: byId('settings-room-colors'), settingsRoomAssistant: byId('settings-room-assistant'), settingsRoomAiUser: byId('settings-room-ai-user'), settingsTypingPreview: byId('settings-typing-preview'), settingsError: byId('settings-dialog-error'), saveSettings: byId('save-settings-dialog'), aiUserManagement: byId('ai-user-management'), aiUserList: byId('ai-user-list'), aiUserDisplayName: byId('ai-user-display-name'), aiUserHandle: byId('ai-user-handle'), addAiUser: byId('add-ai-user'), roomSafetyManagement: byId('room-safety-management'), roomBanList: byId('room-ban-list'), roomActivityManagement: byId('room-activity-management'), roomActivityList: byId('room-activity-list'), leaveRoomPanel: byId('leave-room-panel'), hostDeleteRoomPanel: byId('host-delete-room-panel'), platformCloseRoomPanel: byId('platform-close-room-panel'), platformCloseReason: byId('platform-close-reason'),
+        metricsDialog: byId('metrics-dialog'), metricsGrid: byId('metrics-grid'), guideDialog: byId('guide-dialog'), guideContent: byId('guide-content')
     };
 
     const state = {
@@ -38,6 +39,8 @@
         activeRoomId: null,
         route: 'home',
         friends: [],
+        inboxByRoom: new Map(),
+        inboxLoadToken: 0,
         publicRooms: [],
         serviceStatus: null,
         siteRole: null,
@@ -57,7 +60,12 @@
         typingSendTimers: new Map(),
         typingStopTimers: new Map(),
         typingLastSentAt: new Map(),
-        draftsByRoom: new Map()
+        roomReadTimers: new Map(),
+        draftsByRoom: new Map(),
+        moderationByRoom: new Map(),
+        peopleReturnFocus: null,
+        mobileDrawerReturnFocus: null,
+        mobileDrawerOpen: false
     };
 
     function element(tag, options = {}, children = []) {
@@ -128,6 +136,12 @@
         dom.status.classList.toggle('is-error', Boolean(isError));
     }
 
+    function announce(message = '') {
+        if (!message) return;
+        dom.announcer.textContent = '';
+        window.setTimeout(() => { dom.announcer.textContent = message; }, 0);
+    }
+
     function setAuthAlert(message = '') {
         dom.authAlert.textContent = message;
     }
@@ -139,6 +153,8 @@
         state.cursorsByRoom.clear();
         state.activeRoomId = null;
         state.friends = [];
+        state.inboxByRoom.clear();
+        state.inboxLoadToken += 1;
         state.publicRooms = [];
         state.serviceStatus = null;
         state.siteRole = null;
@@ -154,7 +170,19 @@
         state.typingSendTimers.clear();
         state.typingStopTimers.clear();
         state.typingLastSentAt.clear();
+        for (const timer of state.roomReadTimers.values()) window.clearTimeout(timer);
+        state.roomReadTimers.clear();
         state.draftsByRoom.clear();
+        state.moderationByRoom.clear();
+        state.peopleReturnFocus = null;
+        state.mobileDrawerReturnFocus = null;
+        state.mobileDrawerOpen = false;
+        dom.app.classList.remove('people-open', 'mobile-drawer-open');
+        dom.people.hidden = true;
+        dom.peopleDrawerScrim.hidden = true;
+        dom.mobileDrawerScrim.hidden = true;
+        setDrawerAccessibility();
+        for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
     }
 
     function showAuth(mode = 'sign-in', message = '') {
@@ -194,6 +222,74 @@
         return room?.capabilities ?? {};
     }
 
+    function isPhoneLayout() {
+        return window.matchMedia('(max-width: 760px)').matches;
+    }
+
+    function setDrawerAccessibility() {
+        const mobileOpen = state.mobileDrawerOpen;
+        const peopleOpen = !dom.people.hidden;
+        const setInert = (node, inert) => {
+            if (!(node instanceof HTMLElement)) return;
+            node.inert = inert;
+            node.toggleAttribute('aria-hidden', inert);
+        };
+        setInert(dom.rail, mobileOpen || peopleOpen);
+        setInert(dom.main, mobileOpen || peopleOpen);
+        setInert(dom.bottomNav, mobileOpen || peopleOpen);
+        setInert(dom.sidebar, peopleOpen);
+        if (mobileOpen) {
+            dom.sidebar.setAttribute('role', 'dialog');
+            dom.sidebar.setAttribute('aria-modal', 'true');
+        } else {
+            dom.sidebar.removeAttribute('role');
+            dom.sidebar.removeAttribute('aria-modal');
+        }
+    }
+
+    function trapFocus(event, container) {
+        if (event.key !== 'Tab' || !(container instanceof HTMLElement)) return;
+        const focusable = Array.from(container.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'))
+            .filter((node) => node instanceof HTMLElement && node.getClientRects().length > 0);
+        if (!focusable.length) return;
+        const first = focusable[0];
+        const last = focusable.at(-1);
+        if (!container.contains(document.activeElement)) {
+            event.preventDefault();
+            (event.shiftKey ? last : first).focus();
+        } else if (event.shiftKey && document.activeElement === first) {
+            event.preventDefault();
+            last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault();
+            first.focus();
+        }
+    }
+
+    function setMobileDrawer(open, opener = null) {
+        const next = Boolean(open) && isPhoneLayout();
+        if (next && !state.mobileDrawerOpen) {
+            state.mobileDrawerReturnFocus = opener instanceof HTMLElement ? opener : document.activeElement;
+        }
+        state.mobileDrawerOpen = next;
+        dom.app.classList.toggle('mobile-drawer-open', next);
+        dom.mobileDrawerScrim.hidden = !next;
+        dom.mobileRooms.setAttribute('aria-expanded', String(next));
+        setDrawerAccessibility();
+        if (next) {
+            window.setTimeout(() => byId('command-button')?.focus(), 0);
+            return;
+        }
+        const returnFocus = state.mobileDrawerReturnFocus;
+        state.mobileDrawerReturnFocus = null;
+        if (returnFocus instanceof HTMLElement && returnFocus.isConnected) {
+            const fallback = isPhoneLayout() ? returnFocus : byId('command-button');
+            if (fallback instanceof HTMLElement && fallback.getClientRects().length) {
+                window.setTimeout(() => fallback.focus(), 0);
+            }
+        }
+    }
+
     function mapProfile(remote) {
         return {
             id: state.auth.userId,
@@ -229,6 +325,7 @@
             memberRole: remote.member_role ?? 'member',
             capabilities: remote.capabilities ?? {},
             updatedAt: remote.updated_at ?? remote.created_at ?? new Date().toISOString(),
+            lastMessageAt: null,
             createdAt: remote.created_at ?? new Date().toISOString()
         };
     }
@@ -252,8 +349,18 @@
         };
     }
 
+    function roomActivityTime(room) {
+        const timestamp = new Date(room?.lastMessageAt ?? room?.updatedAt ?? 0).getTime();
+        return Number.isFinite(timestamp) ? timestamp : 0;
+    }
+
+    function sortRoomsByActivity() {
+        state.rooms.sort((left, right) => roomActivityTime(right) - roomActivityTime(left));
+    }
+
     function setRoomList(remotes) {
-        state.rooms = (remotes ?? []).map(mapRoom).sort((left, right) => String(right.updatedAt).localeCompare(String(left.updatedAt)));
+        state.rooms = (remotes ?? []).map(mapRoom);
+        sortRoomsByActivity();
     }
 
     function mergeMessages(roomId, remotes, prepend = false) {
@@ -266,6 +373,12 @@
             String(left.createdAt).localeCompare(String(right.createdAt)) || String(left.id).localeCompare(String(right.id))
         ));
         state.messagesByRoom.set(roomId, new Map(sorted.map((message) => [message.id, message])));
+        const latest = sorted.at(-1)?.createdAt ?? null;
+        const room = state.rooms.find((candidate) => candidate.id === roomId);
+        if (room && latest && roomActivityTime({ lastMessageAt: latest }) > roomActivityTime(room)) {
+            room.lastMessageAt = latest;
+            sortRoomsByActivity();
+        }
         void state.store?.saveMessages(sorted);
         return sorted;
     }
@@ -278,6 +391,15 @@
         return state.friends.filter((friend) => friend.status === 'pending' && friend.direction === 'incoming').length;
     }
 
+    function inboxEntryFor(room) {
+        return state.inboxByRoom.get(room.remoteId) ?? { unreadCount: 0, lastMessageAt: null };
+    }
+
+    function unreadMessageCount() {
+        return Array.from(state.inboxByRoom.values())
+            .reduce((total, entry) => total + Math.max(0, Number(entry?.unreadCount) || 0), 0);
+    }
+
     function renderSidebar() {
         const profile = state.profile;
         dom.profileName.textContent = profile?.displayName ?? 'Relay member';
@@ -285,8 +407,10 @@
         dom.profileAvatar.textContent = initials(profile?.displayName);
         dom.railProfileInitials.textContent = initials(profile?.displayName);
         const pending = hasPendingFriends();
-        dom.inboxBadge.hidden = pending === 0;
-        dom.inboxBadge.textContent = String(pending);
+        const unread = unreadMessageCount();
+        const inboxCount = pending + unread;
+        dom.inboxBadge.hidden = inboxCount === 0;
+        dom.inboxBadge.textContent = String(inboxCount);
         dom.friendRequestBadge.hidden = pending === 0;
         dom.friendRequestBadge.textContent = String(pending);
         dom.adminMetricsButton.hidden = !state.isSiteAdmin;
@@ -310,14 +434,25 @@
                 || (control.id === 'nav-discover' && state.route === 'discover');
             control.classList.toggle('is-active', active);
         }
+        for (const control of dom.mobileNavButtons) {
+            const active = (control.id === 'mobile-home' && state.route === 'home')
+                || (control.id === 'mobile-rooms' && (state.route === 'room' || state.route === 'discover'))
+                || (control.id === 'mobile-friends' && state.route === 'friends')
+                || (control.id === 'mobile-inbox' && state.route === 'inbox');
+            control.classList.toggle('is-active', active);
+        }
     }
 
     // Preserve the composed room label while avoiding string HTML for room
     // names supplied by members.
     function roomButton(room, glyph) {
-        const control = element('button', { type: 'button', className: 'relay-room-item' + (state.route === 'room' && room.id === state.activeRoomId ? ' is-active' : ''), title: room.name, ariaLabel: 'Open ' + room.name, onClick: () => void selectRoom(room.id) });
+        const unread = Math.max(0, Number(inboxEntryFor(room).unreadCount) || 0);
+        const unreadLabel = unread ? ', ' + unread + ' unread message' + (unread === 1 ? '' : 's') : '';
+        const accessLabel = room.kind !== 'direct' && room.accessMode === 'private' ? 'private room, ' : '';
+        const control = element('button', { type: 'button', className: 'relay-room-item' + (state.route === 'room' && room.id === state.activeRoomId ? ' is-active' : ''), title: room.name, ariaLabel: 'Open ' + accessLabel + room.name + unreadLabel, onClick: () => void selectRoom(room.id) });
         control.append(element('span', { className: 'room-glyph', text: glyph }), element('span', { className: 'room-name', text: room.name }));
-        if (room.accessMode === 'private' && room.kind !== 'direct') control.append(element('span', { className: 'room-lock', text: '◈' }));
+        if (room.accessMode === 'private' && room.kind !== 'direct') control.append(element('span', { className: 'room-lock', text: '◈', title: 'Private room', 'aria-hidden': 'true' }));
+        if (unread) control.append(element('b', { className: 'room-unread', text: unread > 99 ? '99+' : String(unread), 'aria-hidden': 'true' }));
         return control;
     }
 
@@ -339,22 +474,26 @@
         dom.headerKicker.textContent = kicker;
         dom.headerMark.textContent = mark;
         dom.headerPeopleButton.hidden = !room;
-        dom.headerSettingsButton.hidden = !room || !(roomCapabilities(room).can_edit_room || state.isSiteAdmin);
+        dom.headerSettingsButton.hidden = !room;
     }
 
-    function renderView() {
+    function renderView(options = {}) {
         dom.view.replaceChildren();
         if (state.route === 'home') renderHomeView();
         else if (state.route === 'friends') renderFriendsView();
         else if (state.route === 'inbox') renderInboxView();
         else if (state.route === 'discover') renderDiscoverView();
-        else if (state.route === 'room') renderRoomView();
+        else if (state.route === 'room') renderRoomView(options.room);
     }
 
-    function renderAll() {
+    function renderAll(options = {}) {
+        const room = activeRoom();
+        const roomOptions = options.room ?? (state.route === 'room' && room
+            ? { viewport: captureRoomViewport(room.id), scrollBehavior: 'preserve' }
+            : undefined);
         renderSidebar();
         renderHeader();
-        renderView();
+        renderView({ room: roomOptions });
     }
 
     function renderHomeView() {
@@ -415,6 +554,7 @@
         const actions = element('div', { className: 'content-row-actions' });
         if (friend.status === 'pending' && friend.direction === 'incoming') actions.append(button('Accept', 'small-button primary', () => void acceptFriend(friend.unique_id)));
         if (friend.status === 'accepted') actions.append(button('Start chat', 'small-button', () => void startDirect(friend)));
+        if (friend.unique_id) actions.append(button('Profile', 'small-button', () => void openPublicProfile(friend.unique_id)));
         actions.append(button(friend.status === 'pending' ? 'Cancel' : 'Remove', 'small-button danger', () => void removeFriend(friend.unique_id)));
         row.append(copy, actions);
         return row;
@@ -422,11 +562,33 @@
 
     function renderInboxView() {
         const page = element('section', { className: 'relay-page' });
-        page.append(element('h2', { text: 'Inbox' }), element('p', { className: 'relay-page-lede', text: 'Friend requests and room activity that need your attention appear here.' }));
+        page.append(element('h2', { text: 'Inbox' }), element('p', { className: 'relay-page-lede', text: 'Keep up with friend requests, unread messages, and recent conversations in one place.' }));
         const list = element('div', { className: 'content-list' });
         const requests = state.friends.filter((friend) => friend.status === 'pending' && friend.direction === 'incoming');
-        if (!requests.length) list.append(emptyState('⌁', 'Your inbox is clear', 'New friend requests and future mentions will appear here.'));
+        if (requests.length) list.append(element('p', { className: 'section-kicker', text: 'FRIEND REQUESTS' }));
         for (const friend of requests) list.append(friendRow(friend));
+        const recentRooms = state.rooms
+            .map((room) => ({ room, ...inboxEntryFor(room) }))
+            .sort((left, right) => roomActivityTime(right.room) - roomActivityTime(left.room))
+            .slice(0, 8);
+        if (recentRooms.length) {
+            list.append(element('p', { className: 'section-kicker inbox-section-kicker', text: 'ROOM ACTIVITY' }));
+            for (const entry of recentRooms) {
+                const room = entry.room;
+                const unread = Math.max(0, Number(entry.unreadCount) || 0);
+                const activityAt = entry.lastMessageAt ?? room.updatedAt;
+                const row = element('article', { className: 'content-row' });
+                row.append(element('span', { className: 'content-row-avatar', text: room.kind === 'direct' ? '@' : '#' }));
+                const copy = element('div', { className: 'content-row-copy' });
+                copy.append(
+                    element('strong', { text: room.name }),
+                    element('small', { text: (unread ? unread + ' unread · ' : '') + (room.kind === 'direct' ? 'Direct conversation' : (room.accessMode === 'private' ? 'Private room' : 'Public room')) + ' · active ' + formatDate(activityAt, { dateStyle: 'medium', timeStyle: 'short' }) })
+                );
+                row.append(copy, button('Open', 'small-button' + (unread ? ' primary' : ''), () => void selectRoom(room.id)));
+                list.append(row);
+            }
+        }
+        if (!requests.length && !recentRooms.length) list.append(emptyState('⌁', 'Your inbox is clear', 'Friend requests and recent conversations will appear here.'));
         page.append(list);
         dom.view.append(page);
     }
@@ -454,11 +616,76 @@
         dom.view.append(page);
     }
 
+    function openDirectDialog() {
+        dom.directSearch.value = '';
+        renderDirectPicker();
+        if (!dom.directDialog.open) dom.directDialog.showModal();
+        window.setTimeout(() => dom.directSearch.focus(), 0);
+    }
+
+    function renderDirectPicker() {
+        const query = normalizeText(dom.directSearch.value).toLocaleLowerCase();
+        const friends = state.friends
+            .filter((friend) => friend.status === 'accepted')
+            .filter((friend) => !query || (String(friend.display_name) + ' ' + String(friend.unique_id)).toLocaleLowerCase().includes(query));
+        dom.directPickerList.replaceChildren();
+        if (!friends.length) {
+            dom.directPickerList.append(element('p', { className: 'field-help', text: query ? 'No matching friends.' : 'Accept a friend request before starting a direct conversation.' }));
+            return;
+        }
+        for (const friend of friends) {
+            const row = element('div', { className: 'direct-picker-row' });
+            row.append(element('span', { className: 'content-row-avatar', text: initials(friend.display_name) }));
+            const copy = element('div', { className: 'content-row-copy' });
+            copy.append(element('strong', { text: friend.display_name ?? 'Relay member' }), element('small', { text: friend.unique_id ?? '—' }));
+            row.append(copy, button('Message', 'small-button primary', () => void startDirect(friend)));
+            dom.directPickerList.append(row);
+        }
+    }
+
     function emptyState(mark, title, text) {
         return element('div', { className: 'relay-empty' }, [element('span', { className: 'relay-empty-mark', text: mark }), element('h3', { text: title }), element('p', { text })]);
     }
 
-    function renderRoomView() {
+    function captureRoomViewport(roomId) {
+        const scroll = dom.view.querySelector('.message-scroll');
+        if (!scroll || scroll.dataset.roomId !== roomId) return null;
+        const input = dom.view.querySelector('.relay-composer textarea');
+        const distanceFromBottom = scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop;
+        return {
+            scrollTop: scroll.scrollTop,
+            scrollHeight: scroll.scrollHeight,
+            nearBottom: distanceFromBottom < 84,
+            inputFocused: input === document.activeElement,
+            selectionStart: input?.selectionStart ?? 0,
+            selectionEnd: input?.selectionEnd ?? 0
+        };
+    }
+
+    function restoreRoomViewport(roomId, viewport, behavior = 'bottom', focusComposer = false) {
+        window.setTimeout(() => {
+            const scroll = dom.view.querySelector('.message-scroll');
+            if (!scroll || scroll.dataset.roomId !== roomId) return;
+            if (behavior === 'prepend' && viewport) {
+                scroll.scrollTop = Math.max(0, scroll.scrollHeight - viewport.scrollHeight + viewport.scrollTop);
+            } else if (behavior === 'bottom' || !viewport || viewport.nearBottom) {
+                scroll.scrollTop = scroll.scrollHeight;
+            } else {
+                scroll.scrollTop = viewport.scrollTop;
+            }
+            if (focusComposer || viewport?.inputFocused) {
+                const input = dom.view.querySelector('.relay-composer textarea');
+                if (input instanceof HTMLTextAreaElement) {
+                    input.focus();
+                    const start = Math.min(viewport?.selectionStart ?? input.value.length, input.value.length);
+                    const end = Math.min(viewport?.selectionEnd ?? input.value.length, input.value.length);
+                    input.setSelectionRange(start, end);
+                }
+            }
+        }, 0);
+    }
+
+    function renderRoomView(options = {}) {
         const room = activeRoom();
         if (!room) {
             state.route = 'home';
@@ -466,7 +693,7 @@
             return;
         }
         const chat = element('section', { className: 'chat-view' });
-        const scroll = element('div', { className: 'message-scroll' });
+        const scroll = element('div', { className: 'message-scroll', dataset: { roomId: room.id } });
         const cursor = state.cursorsByRoom.get(room.id);
         if (cursor?.next) scroll.append(button('Show earlier messages', 'message-load', () => void loadEarlierMessages(room)));
         const messages = messagesFor(room.id);
@@ -491,7 +718,7 @@
         }
         chat.append(scroll, renderTypingIndicator(room), renderComposer(room));
         dom.view.append(chat);
-        window.setTimeout(() => { scroll.scrollTop = scroll.scrollHeight; }, 0);
+        restoreRoomViewport(room.id, options?.viewport ?? null, options?.scrollBehavior ?? (options?.viewport ? 'preserve' : 'bottom'), Boolean(options?.focusComposer));
     }
 
     function renderMessageGroup(message) {
@@ -512,7 +739,7 @@
     }
 
     function renderContinuation(message) {
-        const line = element('article', { className: 'message-group', style: 'grid-template-columns:42px minmax(0,1fr);padding-top:1px;padding-bottom:4px' });
+        const line = element('article', { className: 'message-group message-continuation' });
         line.append(element('span'), element('div', { className: 'message-body' }, element('p', { className: 'message-text', text: message.body })));
         return line;
     }
@@ -672,6 +899,8 @@
         const body = normalizeText(input.value);
         if (!body) return;
         if (body.length > 2000) { setStatus('Messages can be at most 2,000 characters.', true); return; }
+        const viewport = captureRoomViewport(room.id);
+        let sent = false;
         try {
             stopTyping(room);
             state.engine?.createMessage(window.createCloudUuid(), room.id, state.profile.uniqueId, state.profile.displayName, body, new Date().toISOString(), 'cloud');
@@ -683,12 +912,13 @@
             state.draftsByRoom.delete(room.id);
             input.style.height = 'auto';
             setStatus('');
-            renderView();
+            sent = true;
+            renderView({ room: { viewport, scrollBehavior: 'bottom', focusComposer: true } });
         } catch (error) {
             setStatus('Message was not sent. ' + errorMessage(error), true);
         } finally {
             sendButton.disabled = false;
-            input.focus();
+            if (!sent && input.isConnected) input.focus();
         }
     }
 
@@ -722,7 +952,7 @@
             for (const room of state.rooms) await state.store.saveRoom(room);
             if (state.route === 'room' && !activeRoom()) state.route = 'home';
             showApp();
-            await Promise.all([loadFriends(true), loadServiceStatus(true)]);
+            await Promise.all([loadFriends(true), loadInbox(true), loadServiceStatus(true)]);
             renderAll();
             startHeartbeat();
             if (state.route === 'room' && activeRoom()) await loadRoom(activeRoom());
@@ -735,7 +965,12 @@
 
     function startHeartbeat() {
         stopHeartbeat();
-        const ping = () => state.cloud?.heartbeat().catch(() => {});
+        const ping = async () => {
+            await state.cloud?.heartbeat().catch(() => {});
+            await loadInbox(true);
+            if (!state.auth.userId) return;
+            if (state.route === 'inbox') renderAll(); else renderSidebar();
+        };
         void ping();
         state.heartbeatTimer = window.setInterval(ping, 60_000);
     }
@@ -752,8 +987,10 @@
             await state.cloud?.unsubscribe().catch(() => {});
         }
         state.route = route;
-        if (route !== 'room') closePeople();
+        if (route !== 'room') closePeople(false);
+        setMobileDrawer(false);
         if (route === 'friends') await loadFriends(true);
+        if (route === 'inbox') await loadInbox(true);
         if (route === 'discover') await loadPublicRooms('');
         renderAll();
     }
@@ -765,7 +1002,8 @@
         if (previous && previous.id !== room.id) stopTyping(previous);
         state.route = 'room';
         state.activeRoomId = room.id;
-        closePeople();
+        closePeople(false);
+        setMobileDrawer(false);
         renderAll();
         await loadRoom(room);
     }
@@ -776,8 +1014,14 @@
         try {
             await state.cloud.subscribeToRoom(room.remoteId, (event) => {
                 if (state.route !== 'room' || state.activeRoomId !== room.id) return;
+                const viewport = captureRoomViewport(room.id);
+                const incoming = mapMessage(event);
                 mergeMessages(room.id, [event]);
-                renderView();
+                renderView({ room: { viewport, scrollBehavior: viewport?.nearBottom ? 'bottom' : 'preserve' } });
+                if (incoming.authorUniqueId && incoming.authorUniqueId !== state.profile?.uniqueId) {
+                    announce(incoming.authorDisplayName + ' sent a new message in ' + room.name + '.');
+                }
+                if (viewport?.nearBottom) scheduleRoomRead(room);
             }, (event) => {
                 if (state.route !== 'room' || state.activeRoomId !== room.id) return;
                 receiveTyping(room, event);
@@ -794,9 +1038,25 @@
                         .map((member) => [member.unique_id, member])
                 ));
             }
-            mergeMessages(room.id, result.messages ?? []);
-            state.cursorsByRoom.set(room.id, { next: result.next_cursor ?? null });
-            renderAll();
+            let page = result;
+            let loaded = 0;
+            const seenCursors = new Set();
+            do {
+                const pageMessages = page.messages ?? [];
+                mergeMessages(room.id, pageMessages);
+                loaded += pageMessages.length;
+                const next = page.next_cursor ?? null;
+                state.cursorsByRoom.set(room.id, { next });
+                if (!next) break;
+                const cursorKey = JSON.stringify(next);
+                if (seenCursors.has(cursorKey)) throw new Error('Room history cursor repeated before all messages could load.');
+                seenCursors.add(cursorKey);
+                setStatus('Loading room history… ' + loaded + ' messages');
+                page = await state.cloud.listMessages(room.remoteId, next);
+                if (token !== state.roomLoadToken || state.activeRoomId !== room.id) return;
+            } while (true);
+            renderAll({ room: { scrollBehavior: 'bottom' } });
+            scheduleRoomRead(room, 0);
             setStatus('');
         } catch (error) {
             if (token !== state.roomLoadToken) return;
@@ -810,10 +1070,11 @@
         if (!cursor) return;
         try {
             setStatus('Loading earlier messages…');
+            const viewport = captureRoomViewport(room.id);
             const result = await state.cloud.listMessages(room.remoteId, cursor);
             mergeMessages(room.id, result.messages ?? [], true);
             state.cursorsByRoom.set(room.id, { next: result.next_cursor ?? null });
-            renderView();
+            renderView({ room: { viewport, scrollBehavior: 'prepend', focusComposer: Boolean(viewport?.inputFocused) } });
             setStatus('');
         } catch (error) {
             setStatus('Earlier messages could not be loaded. ' + errorMessage(error), true);
@@ -828,6 +1089,50 @@
         } catch (error) {
             if (!quiet) setStatus('Friends could not be loaded. ' + errorMessage(error), true);
         }
+    }
+
+    async function loadInbox(quiet = false) {
+        if (!state.auth.userId || !state.cloud) return;
+        const userId = state.auth.userId;
+        const token = ++state.inboxLoadToken;
+        try {
+            const result = await state.cloud.listInbox();
+            if (token !== state.inboxLoadToken || userId !== state.auth.userId) return;
+            state.inboxByRoom = new Map((result.rooms ?? [])
+                .filter((entry) => typeof entry?.room_id === 'string')
+                .map((entry) => [entry.room_id, {
+                    unreadCount: Math.max(0, Number(entry.unread_count) || 0),
+                    lastMessageAt: typeof entry.last_message_at === 'string' ? entry.last_message_at : null
+                }]));
+            for (const room of state.rooms) {
+                const activity = inboxEntryFor(room).lastMessageAt;
+                if (activity && roomActivityTime({ lastMessageAt: activity }) >= roomActivityTime(room)) {
+                    room.lastMessageAt = activity;
+                }
+            }
+            sortRoomsByActivity();
+        } catch (error) {
+            if (!quiet) setStatus('Inbox activity could not be loaded. ' + errorMessage(error), true);
+        }
+    }
+
+    function scheduleRoomRead(room, delay = 800) {
+        if (!room || !state.auth.userId || !state.cloud) return;
+        const prior = state.roomReadTimers.get(room.id);
+        if (prior) window.clearTimeout(prior);
+        const timer = window.setTimeout(async () => {
+            state.roomReadTimers.delete(room.id);
+            try {
+                await state.cloud.markRoomRead(room.remoteId);
+                await loadInbox(true);
+                if (!state.auth.userId) return;
+                if (state.route === 'inbox') renderAll(); else renderSidebar();
+            } catch {
+                // Read markers are a convenience. The next safe refresh retries
+                // without interrupting a person who is actively reading.
+            }
+        }, delay);
+        state.roomReadTimers.set(room.id, timer);
     }
 
     async function loadServiceStatus(quiet = false) {
@@ -888,12 +1193,14 @@
             const index = state.rooms.findIndex((candidate) => candidate.id === direct.id);
             if (index >= 0) state.rooms[index] = direct; else state.rooms.push(direct);
             await state.store.saveRoom(direct);
+            if (dom.directDialog.open) dom.directDialog.close();
             await selectRoom(direct.id);
             setStatus('Direct conversation ready.');
         } catch (error) { setStatus(errorMessage(error), true); }
     }
 
     function openRoomDialog(mode) {
+        setMobileDrawer(false);
         dom.roomForm.reset();
         dom.roomDialogError.textContent = '';
         dom.roomDialogMode.value = mode;
@@ -960,6 +1267,7 @@
     function openProfileDialog() {
         const profile = state.profile;
         if (!profile) return;
+        setMobileDrawer(false);
         dom.profileDialogAvatar.textContent = initials(profile.displayName);
         dom.profileDialogCurrentName.textContent = profile.displayName;
         dom.profileDialogCurrentId.textContent = profile.uniqueId;
@@ -974,6 +1282,85 @@
         dom.platformAdminList.replaceChildren();
         if (!dom.profileDialog.open) dom.profileDialog.showModal();
         if (state.isSiteAdmin) void loadPlatformAdmins();
+    }
+
+    async function openPublicProfile(uniqueId) {
+        const normalizedId = normalizeText(uniqueId).toUpperCase();
+        if (!normalizedId) return;
+        dom.profileViewError.textContent = '';
+        dom.profileViewContent.replaceChildren(element('p', { className: 'field-help', text: 'Loading profile…' }));
+        if (!dom.profileViewDialog.open) dom.profileViewDialog.showModal();
+        try {
+            const result = await state.cloud.getProfile(normalizedId);
+            const profile = result.profile ?? result;
+            const identity = element('div', { className: 'profile-view-identity' });
+            identity.append(element('span', { className: 'profile-avatar large', text: initials(profile.display_name) }));
+            const copy = element('div');
+            copy.append(element('strong', { text: profile.display_name ?? 'Relay member' }), element('small', { text: profile.unique_id ?? normalizedId }));
+            identity.append(copy);
+
+            const facts = element('div', { className: 'profile-facts' });
+            facts.append(element('div', { className: 'profile-fact' }, [element('span', { text: 'Account type' }), element('strong', { text: profile.account_kind === 'registered' ? 'Registered account' : 'Archived account' })]));
+            if (profile.created_at) {
+                facts.append(element('div', { className: 'profile-fact' }, [element('span', { text: 'Created' }), element('strong', { text: formatDate(profile.created_at, { dateStyle: 'medium' }) })]));
+            }
+            const aliases = Array.isArray(profile.aliases) ? profile.aliases : [];
+            const aliasSection = element('section', { className: 'alias-list' });
+            if (aliases.length) {
+                aliasSection.append(element('span', { className: 'section-kicker', text: 'ALSO KNOWN AS' }));
+                for (const alias of aliases) {
+                    aliasSection.append(element('div', { className: 'alias-row' }, [element('strong', { text: alias.display_name ?? 'Previous name' }), element('span', { text: alias.changed_at ? formatDate(alias.changed_at, { dateStyle: 'medium' }) : '' })]));
+                }
+            }
+            dom.profileViewContent.replaceChildren(identity, facts, aliasSection);
+        } catch (error) {
+            dom.profileViewError.textContent = errorMessage(error);
+        }
+    }
+
+    function guideCard(title, copy) {
+        return element('article', { className: 'guide-card' }, [element('strong', { text: title }), element('p', { text: copy })]);
+    }
+
+    function roomGuideSummary(room) {
+        const messages = messagesFor(room.id);
+        if (!messages.length) return 'No messages have been sent yet. Start the conversation and Relay Guide can provide a private room snapshot here.';
+        const participants = new Set(messages.map((message) => message.authorDisplayName).filter(Boolean));
+        const stopWords = new Set(['about', 'after', 'again', 'also', 'and', 'are', 'been', 'but', 'can', 'for', 'from', 'have', 'into', 'just', 'not', 'that', 'the', 'their', 'then', 'they', 'this', 'with', 'your']);
+        const counts = new Map();
+        for (const message of messages.slice(-160)) {
+            for (const word of String(message.body).toLocaleLowerCase().match(/[a-z][a-z0-9_-]{2,}/g) ?? []) {
+                if (!stopWords.has(word)) counts.set(word, (counts.get(word) ?? 0) + 1);
+            }
+        }
+        const topics = Array.from(counts.entries()).sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0])).slice(0, 4).map(([word]) => word);
+        const last = messages.at(-1);
+        const topicCopy = topics.length ? ' Common recent topics: ' + topics.join(', ') + '.' : '';
+        return messages.length + ' messages from ' + participants.size + ' participant' + (participants.size === 1 ? '' : 's') + '. Last activity ' + formatDate(last?.createdAt, { dateStyle: 'medium', timeStyle: 'short' }) + '.' + topicCopy;
+    }
+
+    function openGuide() {
+        const room = activeRoom();
+        dom.guideContent.replaceChildren();
+        if (state.route === 'room' && room) {
+            dom.guideContent.append(guideCard('Room controls', 'Open People to view room members. Every member can inspect Room settings; hosts and moderators control changes and safety actions.'));
+            if (room.assistantEnabled) {
+                dom.guideContent.append(guideCard('Private room snapshot', roomGuideSummary(room)));
+                dom.guideContent.append(guideCard('How this works', 'This no-cost Relay Guide snapshot is computed in your browser from the room messages you can already see. It does not send the transcript to a third-party AI service.'));
+            } else {
+                dom.guideContent.append(guideCard('Room snapshots are off', 'A host or moderator can enable the AI assistant setting to make private, on-device room snapshots available in this room.'));
+            }
+        } else if (state.route === 'friends') {
+            dom.guideContent.append(guideCard('Connect safely', 'Add a friend with their short Unique ID. They decide whether to accept, and either person can remove the connection at any time.'));
+        } else if (state.route === 'discover') {
+            dom.guideContent.append(guideCard('Find a public room', 'Only public rooms appear in Discover. Private rooms are never listed; join them with the exact room name and password.'));
+        } else {
+            dom.guideContent.append(
+                guideCard('Start a conversation', 'Create a public room to make it discoverable, or a private room to require a password. Use Rooms on a phone to reach your conversations.'),
+                guideCard('Need a shortcut?', 'Search Relay from the header to jump between rooms, direct messages, friends, and pages.')
+            );
+        }
+        if (!dom.guideDialog.open) dom.guideDialog.showModal();
     }
 
     async function saveProfile() {
@@ -1052,6 +1439,8 @@
         dom.saveSettings.hidden = !canEdit;
         dom.aiUserManagement.hidden = !canEdit;
         dom.roomSafetyManagement.hidden = !isCommunityRoom || !Boolean(roomCapabilities(room).can_moderate);
+        dom.roomActivityManagement.hidden = !isCommunityRoom || !Boolean(roomCapabilities(room).can_moderate);
+        dom.leaveRoomPanel.hidden = !isCommunityRoom;
         dom.hostDeleteRoomPanel.hidden = !isCommunityRoom || !Boolean(roomCapabilities(room).can_delete_room);
         dom.platformCloseRoomPanel.hidden = !state.isSiteAdmin;
         dom.platformCloseReason.value = '';
@@ -1059,6 +1448,7 @@
         if (!dom.settingsDialog.open) dom.settingsDialog.showModal();
         if (canEdit) void loadAiUsers(room);
         if (isCommunityRoom && roomCapabilities(room).can_moderate) void loadRoomBans(room);
+        if (isCommunityRoom && roomCapabilities(room).can_moderate) void loadRoomModerationEvents(room);
     }
 
     function updateSettingsPasswordVisibility() {
@@ -1202,6 +1592,56 @@
         } catch (error) { dom.settingsError.textContent = errorMessage(error); }
     }
 
+    function moderationActionText(event) {
+        const labels = {
+            moderator_assigned: 'assigned moderator access',
+            moderator_removed: 'removed moderator access',
+            host_transferred: 'transferred host access',
+            member_removed: 'removed a member',
+            member_banned: 'banned a member',
+            member_unbanned: 'removed a member ban',
+            room_deleted: 'deleted the room',
+            room_closed: 'closed the room',
+            room_settings_updated: 'updated room settings',
+            ai_user_added: 'added an AI user',
+            ai_user_removed: 'removed an AI user',
+            ai_user_enabled: 'enabled an AI user',
+            ai_user_disabled: 'paused an AI user'
+        };
+        const actor = event.actor_display_name ?? 'System';
+        const subject = event.subject_display_name ? ' · ' + event.subject_display_name : '';
+        return actor + ' ' + (labels[event.action] ?? String(event.action ?? 'recorded an action').replaceAll('_', ' ')) + subject;
+    }
+
+    function renderModerationEvents(room) {
+        if (!room || activeRoom()?.id !== room.id) return;
+        const events = state.moderationByRoom.get(room.id) ?? [];
+        dom.roomActivityList.replaceChildren();
+        if (!events.length) {
+            dom.roomActivityList.append(element('p', { className: 'field-help', text: 'No recorded moderation activity yet.' }));
+            return;
+        }
+        for (const event of events) {
+            const row = element('div', { className: 'ai-user-row' });
+            const copy = element('div', { className: 'person-row-copy' });
+            const reason = typeof event.metadata?.reason === 'string' && event.metadata.reason.trim() ? ' · ' + event.metadata.reason.trim() : '';
+            copy.append(element('strong', { text: moderationActionText(event) }), element('small', { text: formatDate(event.created_at, { dateStyle: 'medium', timeStyle: 'short' }) + reason }));
+            row.append(copy);
+            dom.roomActivityList.append(row);
+        }
+    }
+
+    async function loadRoomModerationEvents(room = activeRoom()) {
+        if (!room || !roomCapabilities(room).can_moderate) return;
+        try {
+            const result = await state.cloud.listRoomModerationEvents(room.remoteId);
+            state.moderationByRoom.set(room.id, result.events ?? []);
+            renderModerationEvents(room);
+        } catch (error) {
+            dom.roomActivityList.replaceChildren(element('p', { className: 'form-error', text: errorMessage(error) }));
+        }
+    }
+
     async function deleteCurrentRoom() {
         const room = activeRoom();
         if (!room || !roomCapabilities(room).can_delete_room) return;
@@ -1215,6 +1655,25 @@
             state.activeRoomId = null;
             await selectRoute('home');
             setStatus('Room deleted for all members.');
+        } catch (error) { dom.settingsError.textContent = errorMessage(error); }
+    }
+
+    async function leaveCurrentRoom() {
+        const room = activeRoom();
+        if (!room || room.kind === 'direct') return;
+        if (!window.confirm('Leave ' + room.name + '? You can rejoin a public room later, or a private room with its password.')) return;
+        try {
+            await state.cloud.leaveRoom(room.remoteId);
+            stopTyping(room);
+            state.rooms = state.rooms.filter((candidate) => candidate.id !== room.id);
+            state.messagesByRoom.delete(room.id);
+            state.cursorsByRoom.delete(room.id);
+            state.moderationByRoom.delete(room.id);
+            await state.store.removeRoom(room.id);
+            dom.settingsDialog.close();
+            state.activeRoomId = null;
+            await selectRoute('home');
+            setStatus('You left ' + room.name + '.');
         } catch (error) { dom.settingsError.textContent = errorMessage(error); }
     }
 
@@ -1236,10 +1695,16 @@
     async function openPeople() {
         const room = activeRoom();
         if (!room) return;
+        if (dom.people.hidden) state.peopleReturnFocus = document.activeElement;
         dom.people.hidden = false;
+        dom.peopleDrawerScrim.hidden = false;
+        dom.app.classList.add('people-open');
+        dom.headerPeopleButton.setAttribute('aria-expanded', 'true');
+        setDrawerAccessibility();
         dom.peopleRoomName.textContent = room.name;
         dom.peopleContent.replaceChildren(element('p', { className: 'field-help', text: 'Loading members…' }));
         state.peopleRoomId = room.id;
+        window.setTimeout(() => byId('close-people-button')?.focus(), 0);
         try {
             const result = await state.cloud.listRoomMembers(room.remoteId);
             if (state.peopleRoomId !== room.id) return;
@@ -1255,9 +1720,18 @@
         }
     }
 
-    function closePeople() {
+    function closePeople(restoreFocus = true) {
         state.peopleRoomId = null;
         dom.people.hidden = true;
+        dom.peopleDrawerScrim.hidden = true;
+        dom.app.classList.remove('people-open');
+        dom.headerPeopleButton.setAttribute('aria-expanded', 'false');
+        setDrawerAccessibility();
+        const returnFocus = state.peopleReturnFocus;
+        state.peopleReturnFocus = null;
+        if (restoreFocus && returnFocus instanceof HTMLElement && returnFocus.isConnected) {
+            window.setTimeout(() => returnFocus.focus(), 0);
+        }
     }
 
     function renderPeople() {
@@ -1273,9 +1747,12 @@
             const copy = element('div', { className: 'person-row-copy' });
             copy.append(element('strong', { text: member.display_name ?? 'Relay member' }), element('small', { text: member.unique_id ?? 'Archived identity' }));
             row.append(copy, element('span', { className: 'person-role', text: member.role ?? 'member' }));
+            const actions = element('div', { className: 'person-row-actions' });
+            const isRegistered = member.account_kind === 'registered';
+            if (isRegistered && member.unique_id) {
+                actions.append(button(member.is_current_user ? 'My profile' : 'Profile', 'small-button', () => void openPublicProfile(member.unique_id)));
+            }
             if (room.kind !== 'direct' && !member.is_current_user && member.unique_id && member.role !== 'host') {
-                const actions = element('div', { className: 'person-row-actions' });
-                const isRegistered = member.account_kind === 'registered';
                 if (capabilities.can_manage_roles && isRegistered) {
                     actions.append(button(member.role === 'moderator' ? 'Remove mod' : 'Make mod', 'small-button', () => void changeMemberRole(room, member, member.role === 'moderator' ? 'member' : 'moderator')));
                     actions.append(button('Transfer host', 'small-button', () => void transferHost(room, member)));
@@ -1284,8 +1761,8 @@
                     actions.append(button('Remove', 'small-button', () => void removeRoomMember(room, member)));
                     actions.append(button('Ban', 'small-button danger', () => void banRoomMember(room, member)));
                 }
-                if (actions.childElementCount) row.append(actions);
             }
+            if (actions.childElementCount) row.append(actions);
             section.append(row);
         }
         dom.peopleContent.append(section);
@@ -1486,25 +1963,31 @@
         byId('sidebar-home').addEventListener('click', () => void selectRoute('home'));
         byId('sidebar-friends').addEventListener('click', () => void selectRoute('friends'));
         byId('sidebar-inbox').addEventListener('click', () => void selectRoute('inbox'));
+        byId('sidebar-discover').addEventListener('click', () => void selectRoute('discover'));
         byId('create-room-rail').addEventListener('click', () => openRoomDialog('create'));
         byId('join-room-rail').addEventListener('click', () => openRoomDialog('join'));
         byId('create-room-button').addEventListener('click', () => openRoomDialog('create'));
         byId('join-room-button').addEventListener('click', () => openRoomDialog('join'));
-        byId('new-direct-button').addEventListener('click', () => void selectRoute('friends'));
+        byId('new-direct-button').addEventListener('click', openDirectDialog);
         byId('nav-profile').addEventListener('click', openProfileDialog);
         byId('profile-button').addEventListener('click', openProfileDialog);
         byId('connection-button').addEventListener('click', () => setStatus('Relay is connected to your signed-in cloud account.'));
         dom.adminMetricsButton.addEventListener('click', () => void openMetrics());
         dom.headerPeopleButton.addEventListener('click', () => void openPeople());
         dom.headerSettingsButton.addEventListener('click', openSettingsDialog);
+        dom.headerGuideButton.addEventListener('click', openGuide);
         dom.headerSearchButton.addEventListener('click', openCommandPalette);
         byId('command-button').addEventListener('click', openCommandPalette);
         byId('close-people-button').addEventListener('click', closePeople);
+        dom.peopleDrawerScrim.addEventListener('click', closePeople);
         byId('mobile-home').addEventListener('click', () => void selectRoute('home'));
+        dom.mobileRooms.addEventListener('click', () => setMobileDrawer(!state.mobileDrawerOpen, dom.mobileRooms));
+        byId('mobile-friends').addEventListener('click', () => void selectRoute('friends'));
         byId('mobile-inbox').addEventListener('click', () => void selectRoute('inbox'));
         byId('mobile-create').addEventListener('click', () => openRoomDialog('create'));
-        byId('mobile-discover').addEventListener('click', () => void selectRoute('discover'));
         byId('mobile-profile').addEventListener('click', openProfileDialog);
+        dom.mobileDrawerScrim.addEventListener('click', () => setMobileDrawer(false));
+        byId('close-mobile-drawer-button').addEventListener('click', () => setMobileDrawer(false));
 
         dom.roomAccessInput.addEventListener('change', updateRoomPasswordVisibility);
         dom.roomForm.addEventListener('submit', (event) => { event.preventDefault(); void submitRoomDialog(); });
@@ -1527,8 +2010,16 @@
         }
         byId('delete-room').addEventListener('click', () => void deleteCurrentRoom());
         byId('platform-close-room').addEventListener('click', () => void closeRoomAsPlatformAdmin());
+        byId('leave-room').addEventListener('click', () => void leaveCurrentRoom());
         byId('close-metrics-dialog').addEventListener('click', () => dom.metricsDialog.close());
         byId('cancel-metrics-dialog').addEventListener('click', () => dom.metricsDialog.close());
+        byId('close-profile-view-dialog').addEventListener('click', () => dom.profileViewDialog.close());
+        byId('close-profile-view-dialog-secondary').addEventListener('click', () => dom.profileViewDialog.close());
+        byId('close-direct-dialog').addEventListener('click', () => dom.directDialog.close());
+        byId('cancel-direct-dialog').addEventListener('click', () => dom.directDialog.close());
+        dom.directSearch.addEventListener('input', renderDirectPicker);
+        byId('close-guide-dialog').addEventListener('click', () => dom.guideDialog.close());
+        byId('close-guide-dialog-secondary').addEventListener('click', () => dom.guideDialog.close());
 
         dom.commandInput.addEventListener('input', () => { state.commandIndex = 0; renderCommandResults(); });
         dom.commandInput.addEventListener('keydown', (event) => {
@@ -1538,6 +2029,21 @@
         });
         window.addEventListener('keydown', (event) => {
             if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); if (!dom.auth.hidden) return; openCommandPalette(); }
+            if (state.mobileDrawerOpen) {
+                if (event.key === 'Escape') setMobileDrawer(false);
+                else trapFocus(event, dom.sidebar);
+            }
+            if (!dom.people.hidden) {
+                if (event.key === 'Escape') closePeople();
+                else trapFocus(event, dom.people);
+            }
+        });
+        window.addEventListener('resize', () => { if (!isPhoneLayout()) setMobileDrawer(false); });
+        window.addEventListener('focus', () => {
+            void loadInbox(true).then(() => {
+                if (!state.auth.userId) return;
+                if (state.route === 'inbox') renderAll(); else renderSidebar();
+            });
         });
         window.addEventListener('online', () => { if (state.cloud) void state.cloud.initialize(); });
         window.addEventListener('offline', () => setStatus('You are offline. Messages cannot be sent until Relay reconnects.', true));
