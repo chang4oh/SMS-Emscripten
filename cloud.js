@@ -487,6 +487,14 @@
             return this.request('delete_room', { roomId });
         }
 
+        editMessage(payload) {
+            return this.request('edit_message', payload);
+        }
+
+        deleteMessage(payload) {
+            return this.request('delete_message', payload);
+        }
+
         async #waitForChannel(channel, failureLabel) {
             await new Promise((resolve, reject) => {
                 let settled = false;
@@ -546,13 +554,16 @@
             const channel = client
                 .channel('room:' + roomId + ':messages')
                 .on('postgres_changes', {
-                    event: 'INSERT',
+                    event: '*',
                     schema: 'public',
                     table: 'message_events',
                     filter: 'room_id=eq.' + roomId
                 }, (payload) => {
                     try {
-                        onMessage(payload.new);
+                        onMessage({
+                            ...(payload.new ?? {}),
+                            _relay_event_type: payload.eventType ?? 'INSERT'
+                        });
                     } catch (error) {
                         console.error('Cloud room message listener failed', error);
                     }

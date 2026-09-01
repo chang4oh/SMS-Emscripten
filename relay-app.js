@@ -21,6 +21,7 @@
         profileDialog: byId('profile-dialog'), profileForm: byId('profile-form'), profileDialogAvatar: byId('profile-dialog-avatar'), profileDialogCurrentName: byId('profile-dialog-current-name'), profileDialogCurrentId: byId('profile-dialog-current-id'), profileDisplayName: byId('profile-display-name-input'), profileColor: byId('profile-color-input'), profileShowCreated: byId('profile-show-created-input'), profileShowAliases: byId('profile-show-aliases-input'), profileVisibility: byId('profile-visibility-input'), profileError: byId('profile-dialog-error'), platformAdminPanel: byId('platform-admin-panel'), platformAdminList: byId('platform-admin-list'), platformAdminAssign: byId('platform-admin-assign'), platformAdminUniqueId: byId('platform-admin-unique-id'),
         profileViewDialog: byId('profile-view-dialog'), profileViewContent: byId('profile-view-content'), profileViewError: byId('profile-view-error'),
         directDialog: byId('direct-dialog'), directSearch: byId('direct-search-input'), directPickerList: byId('direct-picker-list'),
+        editMessageDialog: byId('edit-message-dialog'), editMessageForm: byId('edit-message-form'), editMessageBody: byId('edit-message-body'), editMessageError: byId('edit-message-error'), saveEditMessage: byId('save-edit-message-dialog'),
         commandDialog: byId('command-dialog'), commandInput: byId('command-input'), commandResults: byId('command-results'),
         settingsDialog: byId('settings-dialog'), settingsForm: byId('settings-form'), settingsPermissionNote: byId('settings-permission-note'), settingsRoomName: byId('settings-room-name'), settingsRoomAccess: byId('settings-room-access'), settingsPasswordWrap: byId('settings-password-wrap'), settingsRoomPassword: byId('settings-room-password'), settingsRoomColors: byId('settings-room-colors'), settingsRoomAssistant: byId('settings-room-assistant'), settingsRoomAiUser: byId('settings-room-ai-user'), settingsTypingPreview: byId('settings-typing-preview'), settingsError: byId('settings-dialog-error'), saveSettings: byId('save-settings-dialog'), aiUserManagement: byId('ai-user-management'), aiUserList: byId('ai-user-list'), aiUserDisplayName: byId('ai-user-display-name'), aiUserHandle: byId('ai-user-handle'), addAiUser: byId('add-ai-user'), roomSafetyManagement: byId('room-safety-management'), roomBanList: byId('room-ban-list'), roomActivityManagement: byId('room-activity-management'), roomActivityList: byId('room-activity-list'), leaveRoomPanel: byId('leave-room-panel'), hostDeleteRoomPanel: byId('host-delete-room-panel'), platformCloseRoomPanel: byId('platform-close-room-panel'), platformCloseReason: byId('platform-close-reason'),
         metricsDialog: byId('metrics-dialog'), metricsGrid: byId('metrics-grid'), guideDialog: byId('guide-dialog'), guideContent: byId('guide-content')
@@ -63,6 +64,7 @@
         roomReadTimers: new Map(),
         draftsByRoom: new Map(),
         moderationByRoom: new Map(),
+        editingMessage: null,
         peopleReturnFocus: null,
         mobileDrawerReturnFocus: null,
         mobileDrawerOpen: false
@@ -174,6 +176,7 @@
         state.roomReadTimers.clear();
         state.draftsByRoom.clear();
         state.moderationByRoom.clear();
+        state.editingMessage = null;
         state.peopleReturnFocus = null;
         state.mobileDrawerReturnFocus = null;
         state.mobileDrawerOpen = false;
@@ -345,7 +348,8 @@
             messageKind: remote.message_kind ?? 'user',
             body: remote.body ?? '',
             createdAt: remote.created_at ?? new Date().toISOString(),
-            editedAt: remote.edited_at ?? null
+            editedAt: remote.edited_at ?? null,
+            deletedAt: remote.deleted_at ?? null
         };
     }
 
@@ -365,9 +369,16 @@
 
     function mergeMessages(roomId, remotes, prepend = false) {
         const map = state.messagesByRoom.get(roomId) ?? new Map();
+        const removedIds = [];
         for (const remote of remotes ?? []) {
             const message = mapMessage(remote);
-            if (message.roomId === roomId) map.set(message.id, message);
+            if (message.roomId !== roomId) continue;
+            if (message.deletedAt) {
+                map.delete(message.id);
+                removedIds.push(message.id);
+            } else {
+                map.set(message.id, message);
+            }
         }
         const sorted = Array.from(map.values()).sort((left, right) => (
             String(left.createdAt).localeCompare(String(right.createdAt)) || String(left.id).localeCompare(String(right.id))
@@ -375,11 +386,12 @@
         state.messagesByRoom.set(roomId, new Map(sorted.map((message) => [message.id, message])));
         const latest = sorted.at(-1)?.createdAt ?? null;
         const room = state.rooms.find((candidate) => candidate.id === roomId);
-        if (room && latest && roomActivityTime({ lastMessageAt: latest }) > roomActivityTime(room)) {
+        if (room) {
             room.lastMessageAt = latest;
             sortRoomsByActivity();
         }
         void state.store?.saveMessages(sorted);
+        for (const messageId of removedIds) void state.store?.removeMessage(messageId);
         return sorted;
     }
 
@@ -721,6 +733,35 @@
         restoreRoomViewport(room.id, options?.viewport ?? null, options?.scrollBehavior ?? (options?.viewport ? 'preserve' : 'bottom'), Boolean(options?.focusComposer));
     }
 
+    function isOwnMessage(message) {
+        return message.messageKind === 'user'
+            && Boolean(state.profile?.uniqueId)
+            && message.authorUniqueId === state.profile.uniqueId;
+    }
+
+    function canRemoveMessage(message) {
+        const room = activeRoom();
+        return isOwnMessage(message) || Boolean(room && roomCapabilities(room).can_moderate);
+    }
+
+    function renderMessageActions(message) {
+        const actions = [];
+        if (isOwnMessage(message)) {
+            actions.push(button('Edit', 'message-action-button', () => openEditMessage(message), { ariaLabel: 'Edit message' }));
+        }
+        if (canRemoveMessage(message)) {
+            actions.push(button('Remove', 'message-action-button danger', () => void deleteMessage(message), { ariaLabel: 'Remove message' }));
+        }
+        return actions.length ? element('span', { className: 'message-actions' }, actions) : null;
+    }
+
+    function renderMessageAuthor(message) {
+        if (!message.authorUniqueId) return element('strong', { text: message.authorDisplayName });
+        return button(message.authorDisplayName, 'message-author-button', () => void openPublicProfile(message.authorUniqueId), {
+            ariaLabel: 'View profile for ' + message.authorDisplayName
+        });
+    }
+
     function renderMessageGroup(message) {
         const authorColor = COLOR_VALUES[message.authorColor] ?? COLOR_VALUES.slate;
         const group = element('article', { className: 'message-group' });
@@ -728,11 +769,14 @@
         avatar.style.setProperty('--author-color', authorColor);
         const body = element('div', { className: 'message-body' });
         const meta = element('div', { className: 'message-meta' });
-        const name = element('strong', { text: message.authorDisplayName });
+        const name = renderMessageAuthor(message);
         name.style.setProperty('--author-color', authorColor);
         meta.append(name, element('time', { text: formatDate(message.createdAt) }));
+        if (message.editedAt) meta.append(element('span', { className: 'message-edited-label', text: 'edited' }));
         if (message.messageKind === 'ai_user') meta.append(element('span', { className: 'message-kind-label', text: 'AI USER' }));
         if (message.authorAccountKind === 'legacy') meta.append(element('span', { className: 'message-kind-label', text: 'ARCHIVED ACCOUNT' }));
+        const actions = renderMessageActions(message);
+        if (actions) meta.append(actions);
         body.append(meta, element('p', { className: 'message-text', text: message.body }));
         group.append(avatar, body);
         return group;
@@ -740,7 +784,12 @@
 
     function renderContinuation(message) {
         const line = element('article', { className: 'message-group message-continuation' });
-        line.append(element('span'), element('div', { className: 'message-body' }, element('p', { className: 'message-text', text: message.body })));
+        const messageLine = element('div', { className: 'message-line' });
+        messageLine.append(element('p', { className: 'message-text', text: message.body }));
+        if (message.editedAt) messageLine.append(element('span', { className: 'message-edited-label', text: 'edited' }));
+        const actions = renderMessageActions(message);
+        if (actions) messageLine.append(actions);
+        line.append(element('span'), element('div', { className: 'message-body' }, messageLine));
         return line;
     }
 
@@ -922,6 +971,83 @@
         }
     }
 
+    function openEditMessage(message) {
+        if (!isOwnMessage(message)) return;
+        state.editingMessage = { roomId: message.roomId, messageId: message.id };
+        dom.editMessageBody.value = message.body;
+        dom.editMessageError.textContent = '';
+        if (!dom.editMessageDialog.open) dom.editMessageDialog.showModal();
+        window.setTimeout(() => {
+            dom.editMessageBody.focus();
+            dom.editMessageBody.setSelectionRange(dom.editMessageBody.value.length, dom.editMessageBody.value.length);
+        }, 0);
+    }
+
+    function closeEditMessage() {
+        state.editingMessage = null;
+        dom.editMessageError.textContent = '';
+        if (dom.editMessageDialog.open) dom.editMessageDialog.close();
+    }
+
+    async function saveMessageEdit() {
+        const target = state.editingMessage;
+        const room = activeRoom();
+        if (!target || !room || target.roomId !== room.id) {
+            closeEditMessage();
+            return;
+        }
+        const current = state.messagesByRoom.get(room.id)?.get(target.messageId);
+        if (!current || !isOwnMessage(current)) {
+            dom.editMessageError.textContent = 'That message can no longer be edited.';
+            return;
+        }
+        const body = normalizeText(dom.editMessageBody.value);
+        if (!body) {
+            dom.editMessageError.textContent = 'A message cannot be empty.';
+            return;
+        }
+        if (body.length > 2000) {
+            dom.editMessageError.textContent = 'Messages can be at most 2,000 characters.';
+            return;
+        }
+        if (body === current.body) {
+            closeEditMessage();
+            return;
+        }
+        const viewport = captureRoomViewport(room.id);
+        dom.saveEditMessage.disabled = true;
+        try {
+            const result = await state.cloud.editMessage({ roomId: room.remoteId, messageId: current.id, body });
+            if (result?.message) mergeMessages(room.id, [result.message]);
+            closeEditMessage();
+            renderView({ room: { viewport, scrollBehavior: 'preserve' } });
+            setStatus('Message edited.');
+        } catch (error) {
+            dom.editMessageError.textContent = errorMessage(error);
+        } finally {
+            dom.saveEditMessage.disabled = false;
+        }
+    }
+
+    async function deleteMessage(message) {
+        const room = activeRoom();
+        if (!room || message.roomId !== room.id || !canRemoveMessage(message)) return;
+        const own = isOwnMessage(message);
+        const confirmation = own
+            ? 'Remove this message for everyone in the room?'
+            : 'Remove this member’s message for everyone in the room? This action is recorded in the moderation activity.';
+        if (!window.confirm(confirmation)) return;
+        const viewport = captureRoomViewport(room.id);
+        try {
+            const result = await state.cloud.deleteMessage({ roomId: room.remoteId, messageId: message.id });
+            mergeMessages(room.id, [{ id: message.id, room_id: room.id, deleted_at: result?.deleted_at ?? new Date().toISOString() }]);
+            renderView({ room: { viewport, scrollBehavior: 'preserve' } });
+            setStatus(own ? 'Message removed.' : 'Message removed and recorded in moderation activity.');
+        } catch (error) {
+            setStatus('Message could not be removed. ' + errorMessage(error), true);
+        }
+    }
+
     async function queueReconcile(snapshot) {
         state.reconcilePromise = state.reconcilePromise.catch(() => {}).then(() => reconcileAuth(snapshot));
         return state.reconcilePromise;
@@ -1016,12 +1142,13 @@
                 if (state.route !== 'room' || state.activeRoomId !== room.id) return;
                 const viewport = captureRoomViewport(room.id);
                 const incoming = mapMessage(event);
+                const wasKnown = Boolean(state.messagesByRoom.get(room.id)?.has(incoming.id));
                 mergeMessages(room.id, [event]);
                 renderView({ room: { viewport, scrollBehavior: viewport?.nearBottom ? 'bottom' : 'preserve' } });
-                if (incoming.authorUniqueId && incoming.authorUniqueId !== state.profile?.uniqueId) {
+                if (event._relay_event_type === 'INSERT' && !wasKnown && incoming.authorUniqueId && incoming.authorUniqueId !== state.profile?.uniqueId) {
                     announce(incoming.authorDisplayName + ' sent a new message in ' + room.name + '.');
                 }
-                if (viewport?.nearBottom) scheduleRoomRead(room);
+                if (event._relay_event_type === 'INSERT' && viewport?.nearBottom) scheduleRoomRead(room);
             }, (event) => {
                 if (state.route !== 'room' || state.activeRoomId !== room.id) return;
                 receiveTyping(room, event);
@@ -1606,7 +1733,8 @@
             ai_user_added: 'added an AI user',
             ai_user_removed: 'removed an AI user',
             ai_user_enabled: 'enabled an AI user',
-            ai_user_disabled: 'paused an AI user'
+            ai_user_disabled: 'paused an AI user',
+            message_removed: 'removed a message'
         };
         const actor = event.actor_display_name ?? 'System';
         const subject = event.subject_display_name ? ' · ' + event.subject_display_name : '';
@@ -2018,6 +2146,10 @@
         byId('close-direct-dialog').addEventListener('click', () => dom.directDialog.close());
         byId('cancel-direct-dialog').addEventListener('click', () => dom.directDialog.close());
         dom.directSearch.addEventListener('input', renderDirectPicker);
+        dom.editMessageForm.addEventListener('submit', (event) => { event.preventDefault(); void saveMessageEdit(); });
+        byId('close-edit-message-dialog').addEventListener('click', closeEditMessage);
+        byId('cancel-edit-message-dialog').addEventListener('click', closeEditMessage);
+        dom.editMessageDialog.addEventListener('close', () => { state.editingMessage = null; });
         byId('close-guide-dialog').addEventListener('click', () => dom.guideDialog.close());
         byId('close-guide-dialog-secondary').addEventListener('click', () => dom.guideDialog.close());
 

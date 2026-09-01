@@ -227,9 +227,18 @@ kbd { border: 1px solid rgba(211, 220, 255, .17); border-radius: 4px; padding: 1
 .message-group:hover { background: rgba(255,255,255,.017); }
 .message-avatar { display: grid; place-items: center; width: 36px; height: 36px; margin-top: 2px; border-radius: 12px; color: white; background: var(--author-color, #6870dd); font-size: .73rem; font-weight: 850; }
 .message-body { min-width: 0; }
-.message-meta { display: flex; align-items: baseline; gap: 7px; }
+.message-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 7px; }
 .message-meta strong { color: var(--author-color, var(--relay-text)); font-size: .83rem; }
 .message-meta time { color: var(--relay-faint); font-size: .66rem; }
+.message-author-button { min-width: 0; max-width: min(38ch, 48vw); overflow: hidden; border: 0; padding: 0; color: var(--author-color, var(--relay-text)); background: transparent; font-size: .83rem; font-weight: 800; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.message-author-button:hover, .message-author-button:focus-visible { text-decoration: underline; }
+.message-edited-label { color: var(--relay-faint); font-size: .62rem; font-style: italic; }
+.message-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-left: auto; }
+.message-action-button { min-height: 23px; border: 1px solid transparent; border-radius: 6px; padding: 2px 6px; color: var(--relay-muted); background: rgba(255,255,255,.025); font-size: .62rem; font-weight: 760; }
+.message-action-button:hover, .message-action-button:focus-visible { border-color: var(--relay-line-strong); color: var(--relay-text); background: var(--relay-panel-hover); }
+.message-action-button.danger:hover, .message-action-button.danger:focus-visible { color: #ffb4bd; border-color: rgba(239,109,121,.36); }
+.message-line { display: flex; align-items: start; gap: 8px; }
+.message-line .message-text { min-width: 0; flex: 1; }
 .message-text { margin: 2px 0 0; color: #e4e8f4; font-size: .88rem; line-height: 1.48; overflow-wrap: anywhere; white-space: pre-wrap; }
 .message-kind-label { margin-left: 5px; color: var(--relay-teal); font-size: .62rem; font-weight: 800; letter-spacing: .05em; }
 .typing-indicator { min-height: 18px; margin: 0 25px 2px; color: var(--relay-teal); font-size: .69rem; font-style: italic; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

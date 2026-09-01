@@ -917,6 +917,34 @@ async function listMessages(user: User, payload: Payload) {
   };
 }
 
+async function listInbox(user: User) {
+  const { data, error } = await admin.rpc('room_inbox_summary', {
+    p_user_id: user.id,
+  });
+  if (error) throw new RequestError(500, 'Could not load your inbox activity.');
+
+  return {
+    rooms: (data ?? []).map((row: Row) => ({
+      room_id: row.room_id,
+      unread_count: Math.max(0, Number(row.unread_count) || 0),
+      last_message_at: typeof row.last_message_at === 'string' ? row.last_message_at : null,
+    })),
+  };
+}
+
+async function markRoomRead(user: User, payload: Payload) {
+  const roomId = requiredUuid(payload.roomId, 'Room');
+  await activeMembership(roomId, user.id);
+  await ensureNotBanned(roomId, user.id);
+  await availableRoomById(roomId);
+  const { error } = await admin.rpc('mark_room_read', {
+    p_user_id: user.id,
+    p_room_id: roomId,
+  });
+  if (error) throw new RequestError(500, 'Could not update the room read state.');
+  return { marked: true };
+}
+
 async function sendMessage(user: User, payload: Payload) {
   const roomId = requiredUuid(payload.roomId, 'Room');
   const clientMessageId = requiredUuid(payload.clientMessageId, 'Message');
@@ -965,6 +993,100 @@ async function sendMessage(user: User, payload: Payload) {
   if (messageError || !message) throw new RequestError(500, 'Could not save the message.');
   const aiReplies = await processAiReplyJobs(roomId, message.id);
   return { message: publicMessage(message, profile), ai_replies: aiReplies };
+}
+
+async function editMessage(user: User, payload: Payload) {
+  const roomId = requiredUuid(payload.roomId, 'Room');
+  const messageId = requiredUuid(payload.messageId, 'Message');
+  const body = normalizedText(payload.body, 'Message', 2000);
+  await activeMembership(roomId, user.id);
+  await ensureNotBanned(roomId, user.id);
+  await availableRoomById(roomId);
+
+  const { data: message, error: messageError } = await admin
+    .from('messages')
+    .select(MESSAGE_FIELDS)
+    .eq('id', messageId)
+    .eq('room_id', roomId)
+    .maybeSingle();
+  if (messageError) throw new RequestError(500, 'Could not load that message.');
+  if (!message || message.deleted_at) throw new RequestError(404, 'That message is no longer available.');
+  if (message.message_kind !== 'user' || message.sender_id !== user.id) {
+    throw new RequestError(403, 'You can edit only your own messages.');
+  }
+
+  const editedAt = new Date().toISOString();
+  const { data: edited, error } = await admin
+    .from('messages')
+    .update({ body, edited_at: editedAt })
+    .eq('id', messageId)
+    .eq('room_id', roomId)
+    .eq('sender_id', user.id)
+    .eq('message_kind', 'user')
+    .is('deleted_at', null)
+    .select(MESSAGE_FIELDS)
+    .maybeSingle();
+  if (error) throw new RequestError(500, 'Could not edit that message.');
+  if (!edited) throw new RequestError(409, 'That message changed before the edit could be saved.');
+  return { message: publicMessage(edited as Row, await profileFor(user.id)) };
+}
+
+async function deleteMessage(user: User, payload: Payload) {
+  const roomId = requiredUuid(payload.roomId, 'Room');
+  const messageId = requiredUuid(payload.messageId, 'Message');
+  const membership = await activeMembership(roomId, user.id);
+  await ensureNotBanned(roomId, user.id);
+  await availableRoomById(roomId);
+
+  const { data: message, error: messageError } = await admin
+    .from('messages')
+    .select(MESSAGE_FIELDS)
+    .eq('id', messageId)
+    .eq('room_id', roomId)
+    .maybeSingle();
+  if (messageError) throw new RequestError(500, 'Could not load that message.');
+  if (!message || message.deleted_at) throw new RequestError(404, 'That message is no longer available.');
+
+  const ownMessage = message.message_kind === 'user' && message.sender_id === user.id;
+  const canModerate = membership.role === 'owner' || membership.role === 'moderator';
+  if (!ownMessage && !canModerate) {
+    throw new RequestError(403, 'You can remove only your own messages.');
+  }
+
+  if (!ownMessage && membership.role === 'moderator' && message.sender_id) {
+    const { data: authorMembership, error: authorError } = await admin
+      .from('room_members')
+      .select('role')
+      .eq('room_id', roomId)
+      .eq('user_id', message.sender_id)
+      .is('left_at', null)
+      .maybeSingle();
+    if (authorError) throw new RequestError(500, 'Could not verify the message author.');
+    if (authorMembership?.role === 'owner' || authorMembership?.role === 'moderator') {
+      throw new RequestError(403, 'Moderators can remove messages from regular members only.');
+    }
+  }
+
+  const deletedAt = new Date().toISOString();
+  const { data: deleted, error } = await admin
+    .from('messages')
+    .update({ deleted_at: deletedAt, deleted_by: user.id })
+    .eq('id', messageId)
+    .eq('room_id', roomId)
+    .is('deleted_at', null)
+    .select('id, sender_id, author_display_name, message_kind, deleted_at')
+    .maybeSingle();
+  if (error) throw new RequestError(500, 'Could not remove that message.');
+  if (!deleted) throw new RequestError(409, 'That message changed before it could be removed.');
+
+  if (!ownMessage) {
+    await recordModeration(roomId, user.id, deleted.sender_id ?? null, 'message_removed', {
+      message_id: deleted.id,
+      author_display_name: deleted.author_display_name,
+      message_kind: deleted.message_kind,
+    });
+  }
+  return { message_id: deleted.id, deleted_at: deleted.deleted_at };
 }
 
 function roomHelperCommand(body: string, handle: string) {
@@ -1809,8 +1931,16 @@ Deno.serve(async (request) => {
         return json(request, await createDirectConversation(user, payload), 201);
       case 'list_messages':
         return json(request, await listMessages(user, payload));
+      case 'list_inbox':
+        return json(request, await listInbox(user));
+      case 'mark_room_read':
+        return json(request, await markRoomRead(user, payload));
       case 'send_message':
         return json(request, await sendMessage(user, payload), 201);
+      case 'edit_message':
+        return json(request, await editMessage(user, payload));
+      case 'delete_message':
+        return json(request, await deleteMessage(user, payload));
       case 'update_profile':
         return json(request, await updateProfile(user, payload));
       case 'list_room_members':

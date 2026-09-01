@@ -995,6 +995,100 @@ async function sendMessage(user: User, payload: Payload) {
   return { message: publicMessage(message, profile), ai_replies: aiReplies };
 }
 
+async function editMessage(user: User, payload: Payload) {
+  const roomId = requiredUuid(payload.roomId, 'Room');
+  const messageId = requiredUuid(payload.messageId, 'Message');
+  const body = normalizedText(payload.body, 'Message', 2000);
+  await activeMembership(roomId, user.id);
+  await ensureNotBanned(roomId, user.id);
+  await availableRoomById(roomId);
+
+  const { data: message, error: messageError } = await admin
+    .from('messages')
+    .select(MESSAGE_FIELDS)
+    .eq('id', messageId)
+    .eq('room_id', roomId)
+    .maybeSingle();
+  if (messageError) throw new RequestError(500, 'Could not load that message.');
+  if (!message || message.deleted_at) throw new RequestError(404, 'That message is no longer available.');
+  if (message.message_kind !== 'user' || message.sender_id !== user.id) {
+    throw new RequestError(403, 'You can edit only your own messages.');
+  }
+
+  const editedAt = new Date().toISOString();
+  const { data: edited, error } = await admin
+    .from('messages')
+    .update({ body, edited_at: editedAt })
+    .eq('id', messageId)
+    .eq('room_id', roomId)
+    .eq('sender_id', user.id)
+    .eq('message_kind', 'user')
+    .is('deleted_at', null)
+    .select(MESSAGE_FIELDS)
+    .maybeSingle();
+  if (error) throw new RequestError(500, 'Could not edit that message.');
+  if (!edited) throw new RequestError(409, 'That message changed before the edit could be saved.');
+  return { message: publicMessage(edited as Row, await profileFor(user.id)) };
+}
+
+async function deleteMessage(user: User, payload: Payload) {
+  const roomId = requiredUuid(payload.roomId, 'Room');
+  const messageId = requiredUuid(payload.messageId, 'Message');
+  const membership = await activeMembership(roomId, user.id);
+  await ensureNotBanned(roomId, user.id);
+  await availableRoomById(roomId);
+
+  const { data: message, error: messageError } = await admin
+    .from('messages')
+    .select(MESSAGE_FIELDS)
+    .eq('id', messageId)
+    .eq('room_id', roomId)
+    .maybeSingle();
+  if (messageError) throw new RequestError(500, 'Could not load that message.');
+  if (!message || message.deleted_at) throw new RequestError(404, 'That message is no longer available.');
+
+  const ownMessage = message.message_kind === 'user' && message.sender_id === user.id;
+  const canModerate = membership.role === 'owner' || membership.role === 'moderator';
+  if (!ownMessage && !canModerate) {
+    throw new RequestError(403, 'You can remove only your own messages.');
+  }
+
+  if (!ownMessage && membership.role === 'moderator' && message.sender_id) {
+    const { data: authorMembership, error: authorError } = await admin
+      .from('room_members')
+      .select('role')
+      .eq('room_id', roomId)
+      .eq('user_id', message.sender_id)
+      .is('left_at', null)
+      .maybeSingle();
+    if (authorError) throw new RequestError(500, 'Could not verify the message author.');
+    if (authorMembership?.role === 'owner' || authorMembership?.role === 'moderator') {
+      throw new RequestError(403, 'Moderators can remove messages from regular members only.');
+    }
+  }
+
+  const deletedAt = new Date().toISOString();
+  const { data: deleted, error } = await admin
+    .from('messages')
+    .update({ deleted_at: deletedAt, deleted_by: user.id })
+    .eq('id', messageId)
+    .eq('room_id', roomId)
+    .is('deleted_at', null)
+    .select('id, sender_id, author_display_name, message_kind, deleted_at')
+    .maybeSingle();
+  if (error) throw new RequestError(500, 'Could not remove that message.');
+  if (!deleted) throw new RequestError(409, 'That message changed before it could be removed.');
+
+  if (!ownMessage) {
+    await recordModeration(roomId, user.id, deleted.sender_id ?? null, 'message_removed', {
+      message_id: deleted.id,
+      author_display_name: deleted.author_display_name,
+      message_kind: deleted.message_kind,
+    });
+  }
+  return { message_id: deleted.id, deleted_at: deleted.deleted_at };
+}
+
 function roomHelperCommand(body: string, handle: string) {
   const match = new RegExp('@' + handle + '(?=$|[^a-z0-9_])', 'i').exec(body);
   if (!match) return 'help';
@@ -1843,6 +1937,10 @@ Deno.serve(async (request) => {
         return json(request, await markRoomRead(user, payload));
       case 'send_message':
         return json(request, await sendMessage(user, payload), 201);
+      case 'edit_message':
+        return json(request, await editMessage(user, payload));
+      case 'delete_message':
+        return json(request, await deleteMessage(user, payload));
       case 'update_profile':
         return json(request, await updateProfile(user, payload));
       case 'list_room_members':

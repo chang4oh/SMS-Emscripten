@@ -138,6 +138,11 @@
             for (const message of messages ?? []) this.#messages.set(message.id, message);
         }
 
+        async removeMessage(messageId) {
+            this.#requireOpen();
+            this.#messages.delete(messageId);
+        }
+
         async saveRoomAndOutbox(room, outboxItem) {
             this.#requireOpen();
             this.#rooms.set(room.id, room);
