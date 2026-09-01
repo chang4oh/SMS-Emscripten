@@ -37,10 +37,7 @@ void requireAtMost(const std::string& value, std::size_t limit, std::string_view
 }
 
 bool isValidAccessMode(const std::string& value) {
-    // "private" is the product-facing v2 term. The legacy values remain
-    // readable so old IndexedDB snapshots can be opened and upgraded safely.
-    return value == "public" || value == "private" || value == "unlisted"
-        || value == "password" || value == "invite_only";
+    return value == "public" || value == "private";
 }
 
 std::uint32_t hashIdentifier(const std::string& value) {
@@ -64,7 +61,7 @@ Profile ChatEngine::normalizeProfile(std::string id, std::string displayName, st
     requireValue(createdAt, "Profile creation time");
     requireAtMost(displayName, kMaxProfileNameLength, "Display name");
 
-    return {std::move(id), std::move(displayName), std::move(createdAt), "local_guest"};
+    return {std::move(id), std::move(displayName), std::move(createdAt), "registered"};
 }
 
 Room ChatEngine::createRoom(
@@ -91,7 +88,7 @@ Room ChatEngine::createRoom(
     if (!isValidAccessMode(accessMode)) {
         throw std::invalid_argument("Room access mode is not supported.");
     }
-    if ((accessMode == "private" || accessMode == "password") && !passwordConfigured) {
+    if (accessMode == "private" && !passwordConfigured) {
         throw std::invalid_argument("Private rooms require a password configuration.");
     }
 
@@ -109,7 +106,7 @@ Room ChatEngine::createRoom(
         aiEnabled,
         std::move(createdAt),
         std::move(updatedAt),
-        "local"
+        "cloud"
     };
 }
 

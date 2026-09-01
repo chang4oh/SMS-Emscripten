@@ -25,12 +25,14 @@ const ROOM_FIELDS = [
   'assistant_enabled',
   'ai_user_enabled',
   'allow_author_colors',
+  'typing_preview_enabled',
   'settings_revision',
   'created_at',
   'updated_at',
   'archived_at',
   'deleted_at',
   'private_pending_password',
+  'room_kind',
 ].join(', ');
 
 const MESSAGE_FIELDS = [
@@ -245,21 +247,17 @@ function databaseRoleToPublic(role: string) {
 function isRegisteredUser(user: User) {
   // This is a fresh Auth user returned by requireUser()/getUserById(). Do not
   // infer privileges from a profile field, JWT metadata, or a missing flag.
-  // An unknown/malformed Auth response is deliberately treated as a guest.
+  // An unknown or malformed Auth response is deliberately treated as unregistered.
   return (user as User & { is_anonymous?: unknown }).is_anonymous === false;
 }
 
-function accountKindForActivity(user: User) {
-  return isRegisteredUser(user) ? 'registered' : 'guest';
-}
-
-function accountCapabilities(user: User) {
+function accountCapabilities(user: User, isSiteAdmin = false) {
   const registered = isRegisteredUser(user);
   return {
     can_create_room: registered,
     can_use_friends: registered,
     can_hold_room_management_role: registered,
-    can_view_platform_metrics: registered,
+    can_view_platform_metrics: isSiteAdmin,
   };
 }
 
@@ -267,7 +265,7 @@ function publicProfile(profile: Row, includePrivateOptions = false) {
   const result: Row = {
     unique_id: profile.unique_id,
     display_name: profile.display_name,
-    account_kind: profile.account_kind === 'registered' ? 'registered' : 'guest',
+    account_kind: profile.account_kind === 'registered' ? 'registered' : 'archived',
   };
 
   if (includePrivateOptions) {
@@ -284,32 +282,33 @@ function publicProfile(profile: Row, includePrivateOptions = false) {
   return result;
 }
 
-function roomCapabilities(member: Row, user: User) {
-  const permanent = isRegisteredUser(user);
+function roomCapabilities(member: Row, _user: User) {
   const isHost = member.role === 'owner';
   const isModerator = member.role === 'moderator';
-  const manager = permanent && (isHost || isModerator);
+  const manager = isHost || isModerator;
 
   return {
     can_edit_room: manager,
     can_manage_ai: manager,
     can_moderate: manager,
-    can_manage_roles: permanent && isHost,
-    can_transfer_host: permanent && isHost,
-    can_delete_room: permanent && isHost,
+    can_manage_roles: isHost,
+    can_transfer_host: isHost,
+    can_delete_room: isHost,
     can_change_message_color: true,
-    management_requires_account: !permanent && (isHost || isModerator || member.legacy_guest_manager === true),
+    management_requires_account: false,
   };
 }
 
-function publicRoom(room: Row, member?: Row, user?: User) {
+function publicRoom(room: Row, member?: Row, user?: User, directPeer?: Row | null) {
   const result: Row = {
     id: room.id,
     name: room.name,
+    room_kind: room.room_kind === 'direct' ? 'direct' : 'community',
     access_mode: externalAccessMode(room.access_mode),
     assistant_enabled: Boolean(room.assistant_enabled),
     ai_user_enabled: Boolean(room.ai_user_enabled),
     allow_author_colors: Boolean(room.allow_author_colors),
+    typing_preview_enabled: Boolean(room.typing_preview_enabled),
     settings_revision: room.settings_revision,
     created_at: room.created_at,
     updated_at: room.updated_at,
@@ -318,6 +317,9 @@ function publicRoom(room: Row, member?: Row, user?: User) {
   if (member && user) {
     result.member_role = databaseRoleToPublic(member.role);
     result.capabilities = roomCapabilities(member, user);
+  }
+  if (room.room_kind === 'direct') {
+    result.direct_peer = directPeer ? publicProfile(directPeer) : null;
   }
   return result;
 }
@@ -331,7 +333,7 @@ function publicMessage(message: Row, senderProfile: Row | null) {
     body: message.body,
     author_display_name: message.author_display_name,
     author_account_kind: message.message_kind === 'user'
-      ? (senderProfile?.account_kind === 'registered' ? 'registered' : 'guest')
+      ? (senderProfile?.account_kind === 'registered' ? 'registered' : 'archived')
       : null,
     author_color_key: message.author_color_key,
     message_kind: message.message_kind,
@@ -349,6 +351,28 @@ async function requireUser(request: Request): Promise<User> {
   const { data, error } = await admin.auth.getUser(token);
   if (error || !data.user) throw new RequestError(401, 'Your sign-in session is no longer valid.');
   return data.user;
+}
+
+async function siteAdminRoleFor(user: User): Promise<'owner' | 'admin' | null> {
+  if (!isRegisteredUser(user)) return null;
+  const { data, error } = await admin
+    .from('site_admins')
+    .select('role')
+    .eq('user_id', user.id)
+    .maybeSingle();
+  if (error || !data) return null;
+  return data.role === 'owner' || data.role === 'admin' ? data.role : null;
+}
+
+async function requirePlatformAdmin(user: User): Promise<'owner' | 'admin'> {
+  const role = await siteAdminRoleFor(user);
+  if (!role) throw new RequestError(403, 'Site administrator access is required.');
+  return role;
+}
+
+async function requirePlatformOwner(user: User) {
+  const role = await siteAdminRoleFor(user);
+  if (role !== 'owner') throw new RequestError(403, 'Only the site owner can manage administrators.');
 }
 
 async function profileFor(userId: string) {
@@ -377,7 +401,7 @@ async function profileForUniqueId(uniqueId: string) {
 async function activeMembership(roomId: string, userId: string) {
   const { data, error } = await admin
     .from('room_members')
-    .select('room_id, user_id, role, joined_at, left_at, legacy_guest_manager')
+    .select('room_id, user_id, role, joined_at, left_at')
     .eq('room_id', roomId)
     .eq('user_id', userId)
     .maybeSingle();
@@ -444,34 +468,20 @@ async function ensureNotBanned(roomId: string, userId: string, genericJoinFailur
 }
 
 async function touchActivity(user: User) {
-  const registered = isRegisteredUser(user);
-  const accountKind = accountKindForActivity(user);
   const timestamp = new Date().toISOString();
   const activeOn = timestamp.slice(0, 10);
-  // `account_kind` is analytics state only, never authorization state. Keep
-  // its upgrade path monotonic so a linked identity cannot be shown as a
-  // guest after Auth has confirmed it is permanent.
-  const profileActivity = registered
-    ? admin
-      .from('profiles')
-      .update({ last_seen_at: timestamp, account_kind: 'registered' })
-      .eq('user_id', user.id)
-    : admin
-      .from('profiles')
-      .update({ last_seen_at: timestamp })
-      .eq('user_id', user.id);
-  const registrationStamp = registered
-    ? admin
-      .from('profiles')
-      .update({ registered_at: timestamp })
-      .eq('user_id', user.id)
-      .is('registered_at', null)
-    : Promise.resolve({ error: null });
-  // On an upgrade in the middle of a UTC day, replace that day's guest
-  // analytics row. A guest request never downgrades a registered row.
+  const profileActivity = admin
+    .from('profiles')
+    .update({ last_seen_at: timestamp, account_kind: 'registered' })
+    .eq('user_id', user.id);
+  const registrationStamp = admin
+    .from('profiles')
+    .update({ registered_at: timestamp })
+    .eq('user_id', user.id)
+    .is('registered_at', null);
   const dailyActivity = admin.from('daily_user_activity').upsert(
-    { user_id: user.id, active_on: activeOn, account_kind: accountKind },
-    { onConflict: 'user_id,active_on', ignoreDuplicates: !registered },
+    { user_id: user.id, active_on: activeOn, account_kind: 'registered' },
+    { onConflict: 'user_id,active_on', ignoreDuplicates: false },
   );
   const results = await Promise.all([
     profileActivity,
@@ -501,19 +511,52 @@ async function recordModeration(
   if (error) console.error('chat-api moderation audit failed');
 }
 
+async function directPeersForRooms(rooms: Row[], userId: string) {
+  const directRoomIds = rooms
+    .filter((room) => room.room_kind === 'direct')
+    .map((room) => room.id);
+  if (!directRoomIds.length) return new Map<string, Row>();
+
+  const { data: conversations, error: conversationError } = await admin
+    .from('direct_conversations')
+    .select('room_id, user_low, user_high')
+    .in('room_id', directRoomIds);
+  if (conversationError) throw new RequestError(500, 'Could not load direct conversations.');
+
+  const peerIdByRoom = new Map<string, string>();
+  for (const conversation of conversations ?? []) {
+    const peerId = conversation.user_low === userId ? conversation.user_high : conversation.user_low;
+    peerIdByRoom.set(conversation.room_id, peerId);
+  }
+  const peerIds = Array.from(new Set(peerIdByRoom.values()));
+  if (!peerIds.length) return new Map<string, Row>();
+
+  const { data: peers, error: peerError } = await admin
+    .from('profiles')
+    .select(PROFILE_FIELDS)
+    .in('user_id', peerIds);
+  if (peerError) throw new RequestError(500, 'Could not load direct conversations.');
+  const peerById = new Map((peers ?? []).map((peer: Row) => [peer.user_id, peer]));
+  return new Map(Array.from(peerIdByRoom, ([roomId, peerId]) => [roomId, peerById.get(peerId) ?? {}]));
+}
+
 async function listRooms(user: User) {
   const profile = await profileFor(user.id);
   const [membershipResult, adminResult] = await Promise.all([
     admin
       .from('room_members')
-      .select('room_id, user_id, role, joined_at, left_at, legacy_guest_manager')
+      .select('room_id, user_id, role, joined_at, left_at')
       .eq('user_id', user.id)
       .is('left_at', null),
-    admin.from('site_admins').select('user_id').eq('user_id', user.id).maybeSingle(),
+    admin.from('site_admins').select('user_id, role').eq('user_id', user.id).maybeSingle(),
   ]);
   const { data: memberships, error: membershipError } = membershipResult;
-  const isSiteAdmin = isRegisteredUser(user) && Boolean(adminResult.data) && !adminResult.error;
-  const capabilities = accountCapabilities(user);
+  const siteRole = isRegisteredUser(user) && !adminResult.error
+    && (adminResult.data?.role === 'owner' || adminResult.data?.role === 'admin')
+    ? adminResult.data.role
+    : null;
+  const isSiteAdmin = Boolean(siteRole);
+  const capabilities = accountCapabilities(user, isSiteAdmin);
 
   if (membershipError) throw new RequestError(500, 'Could not load your rooms.');
   const roomIds = (memberships ?? []).map((member: Row) => member.room_id);
@@ -522,6 +565,7 @@ async function listRooms(user: User) {
       profile: publicProfile(profile, true),
       account_capabilities: capabilities,
       site_admin: isSiteAdmin,
+      site_role: siteRole,
       rooms: [],
     };
   }
@@ -536,12 +580,15 @@ async function listRooms(user: User) {
 
   if (roomError) throw new RequestError(500, 'Could not load your rooms.');
   const membershipByRoom = new Map((memberships ?? []).map((member: Row) => [member.room_id, member]));
+  const visibleRooms = rooms ?? [];
+  const directPeerByRoom = await directPeersForRooms(visibleRooms, user.id);
 
   return {
     profile: publicProfile(profile, true),
     account_capabilities: capabilities,
     site_admin: isSiteAdmin,
-    rooms: (rooms ?? []).map((room: Row) => publicRoom(room, membershipByRoom.get(room.id), user)),
+    site_role: siteRole,
+    rooms: visibleRooms.map((room: Row) => publicRoom(room, membershipByRoom.get(room.id), user, directPeerByRoom.get(room.id))),
   };
 }
 
@@ -552,6 +599,7 @@ async function listPublicRooms(_user: User, payload: Payload) {
   let roomQuery = admin
     .from('rooms')
     .select('id, name, assistant_enabled, ai_user_enabled, allow_author_colors, updated_at')
+    .eq('room_kind', 'community')
     .eq('access_mode', 'public')
     .is('archived_at', null)
     .is('deleted_at', null)
@@ -590,16 +638,13 @@ async function listPublicRooms(_user: User, payload: Payload) {
 }
 
 async function createRoom(user: User, payload: Payload) {
-  if (!isRegisteredUser(user)) {
-    throw new RequestError(403, 'Create an account before creating a room. You can keep your current guest chat history.');
-  }
-
   const requestedName = requestedCreateRoomName(payload.name);
   const accessMode = requestedAccessMode(payload.accessMode ?? 'public');
   const password = optionalRoomPassword(payload.password);
   const assistantEnabled = optionalBoolean(payload.assistantEnabled, 'Enable AI assistant') ?? false;
   const aiUserEnabled = optionalBoolean(payload.aiUserEnabled, 'Enable AI user') ?? false;
   const allowAuthorColors = optionalBoolean(payload.allowAuthorColors, 'Font colors') ?? true;
+  const typingPreviewEnabled = optionalBoolean(payload.typingPreviewEnabled, 'Live typing previews') ?? false;
   const clientRequestId = requiredUuid(payload.clientRequestId, 'Client request ID');
 
   const { data: existing, error: existingError } = await admin
@@ -617,7 +662,7 @@ async function createRoom(user: User, payload: Payload) {
 
   // Check the durable request key before requiring the private-room secret.
   // If the first request succeeded but its network response was lost, a retry
-  // can safely recover the room without storing a password in IndexedDB.
+  // can safely recover the room without storing a password in browser storage.
   if (accessMode === 'private' && !password) {
     throw new RequestError(400, 'Private rooms need a password.');
   }
@@ -635,8 +680,10 @@ async function createRoom(user: User, payload: Payload) {
         assistant_enabled: assistantEnabled,
         ai_user_enabled: aiUserEnabled,
         allow_author_colors: allowAuthorColors,
+        typing_preview_enabled: typingPreviewEnabled,
         created_by: user.id,
         client_request_id: clientRequestId,
+        room_kind: 'community',
       })
       .select(ROOM_FIELDS)
       .maybeSingle();
@@ -670,7 +717,7 @@ async function createRoom(user: User, payload: Payload) {
     }
   }
 
-  const member: Row = { role: 'owner', legacy_guest_manager: false };
+  const member: Row = { role: 'owner' };
   await recordModeration(room.id, user.id, null, 'room_created');
   return publicRoom(room, member, user);
 }
@@ -692,12 +739,14 @@ async function updateRoom(user: User, payload: Payload) {
   const assistantEnabled = optionalBoolean(payload.assistantEnabled, 'Enable AI assistant');
   const aiUserEnabled = optionalBoolean(payload.aiUserEnabled, 'Enable AI user');
   const allowAuthorColors = optionalBoolean(payload.allowAuthorColors, 'Font colors');
+  const typingPreviewEnabled = optionalBoolean(payload.typingPreviewEnabled, 'Live typing previews');
   if (assistantEnabled !== undefined) {
     changes.assistant_enabled = assistantEnabled;
     changes.ai_mode = assistantEnabled ? 'on_demand' : 'off';
   }
   if (aiUserEnabled !== undefined) changes.ai_user_enabled = aiUserEnabled;
   if (allowAuthorColors !== undefined) changes.allow_author_colors = allowAuthorColors;
+  if (typingPreviewEnabled !== undefined) changes.typing_preview_enabled = typingPreviewEnabled;
 
   if (Object.keys(changes).length) {
     const { data, error } = await admin
@@ -738,11 +787,12 @@ async function joinRoom(user: User, payload: Payload) {
 
   if (roomError) throw new RequestError(500, 'Could not join the room.');
   if (!room) throw new RequestError(404, 'We could not join that room with those details.');
+  if (room.room_kind === 'direct') throw new RequestError(404, 'We could not join that room with those details.');
 
   await ensureNotBanned(room.id, user.id, true);
   const { data: priorMembership, error: priorMembershipError } = await admin
     .from('room_members')
-    .select('room_id, user_id, role, joined_at, left_at, legacy_guest_manager')
+    .select('room_id, user_id, role, joined_at, left_at')
     .eq('room_id', room.id)
     .eq('user_id', user.id)
     .maybeSingle();
@@ -773,11 +823,27 @@ async function joinRoom(user: User, payload: Payload) {
   });
   if (joinError || !role) throw new RequestError(500, 'Could not join the room.');
 
-  const member: Row = {
-    role,
-    legacy_guest_manager: Boolean(priorMembership?.legacy_guest_manager),
-  };
+  const member: Row = { role };
   return publicRoom(room, member, user);
+}
+
+async function createDirectConversation(user: User, payload: Payload) {
+  const target = await profileForUniqueId(requiredUniqueId(payload.uniqueId));
+  if (!target || target.user_id === user.id) {
+    throw new RequestError(400, 'Choose another registered Relay account.');
+  }
+  const { data: targetUser, error: targetUserError } = await admin.auth.admin.getUserById(target.user_id);
+  if (targetUserError || !targetUser.user || !isRegisteredUser(targetUser.user)) {
+    throw new RequestError(400, 'Choose another registered Relay account.');
+  }
+  const { data: roomId, error } = await admin.rpc('create_direct_conversation', {
+    p_user_id: user.id,
+    p_peer_id: target.user_id,
+  });
+  if (error || !roomId) throw new RequestError(400, 'Become friends before starting a direct conversation.');
+  const room = await availableRoomById(roomId);
+  const membership = await activeMembership(roomId, user.id);
+  return { room: publicRoom(room, membership, user, target) };
 }
 
 async function listMessages(user: User, payload: Payload) {
@@ -1086,7 +1152,7 @@ async function listRoomMembers(user: User, payload: Payload) {
   await availableRoomById(roomId);
   const { data: members, error: memberError } = await admin
     .from('room_members')
-    .select('room_id, user_id, role, joined_at, legacy_guest_manager')
+    .select('room_id, user_id, role, joined_at')
     .eq('room_id', roomId)
     .is('left_at', null)
     .order('joined_at', { ascending: true });
@@ -1105,7 +1171,7 @@ async function listRoomMembers(user: User, payload: Payload) {
       const profile = profileById.get(member.user_id);
       return {
         ...publicProfile(profile ?? {}, member.user_id === user.id),
-        account_kind: profile?.account_kind === 'registered' ? 'registered' : 'guest',
+        account_kind: profile?.account_kind === 'registered' ? 'registered' : 'archived',
         role: databaseRoleToPublic(member.role),
         joined_at: member.joined_at,
         is_current_user: member.user_id === user.id,
@@ -1143,7 +1209,7 @@ async function setMemberRole(user: User, payload: Payload) {
   const { data: targetUser, error: targetUserError } = await admin.auth.admin.getUserById(target.user_id);
   if (targetUserError || !targetUser.user) throw new RequestError(404, 'That room member could not be found.');
   if (!isRegisteredUser(targetUser.user)) {
-    throw new RequestError(400, 'Guest users cannot become a moderator or host.');
+    throw new RequestError(400, 'Only registered Relay accounts can become a moderator or host.');
   }
 
   const { data: targetMember, error: memberError } = await admin
@@ -1175,7 +1241,7 @@ async function transferHost(user: User, payload: Payload) {
 
   const { data: targetUser, error: targetUserError } = await admin.auth.admin.getUserById(target.user_id);
   if (targetUserError || !targetUser.user || !isRegisteredUser(targetUser.user)) {
-    throw new RequestError(400, 'Guest users cannot become a moderator or host.');
+    throw new RequestError(400, 'Only registered Relay accounts can become a moderator or host.');
   }
 
   const { error } = await admin.rpc('transfer_room_owner', {
@@ -1472,7 +1538,7 @@ async function removeAiUser(user: User, payload: Payload) {
 
 async function requireRegistered(user: User) {
   if (!isRegisteredUser(user)) {
-    throw new RequestError(403, 'Create an account to use friends.');
+    throw new RequestError(403, 'This browser session is no longer supported. Sign in with a registered Relay account.');
   }
 }
 
@@ -1628,19 +1694,84 @@ async function heartbeat(user: User, payload: Payload) {
 }
 
 async function platformMetrics(user: User) {
-  if (!isRegisteredUser(user)) {
-    throw new RequestError(403, 'Create an account to view platform metrics.');
-  }
-  const { data: grant, error: grantError } = await admin
-    .from('site_admins')
-    .select('user_id')
-    .eq('user_id', user.id)
-    .maybeSingle();
-  if (grantError || !grant) throw new RequestError(403, 'Site administrator access is required.');
+  const role = await requirePlatformAdmin(user);
 
   const { data, error } = await admin.rpc('platform_metrics');
   if (error) throw new RequestError(500, 'Could not load platform metrics.');
-  return { metrics: data };
+  return { metrics: data, site_role: role };
+}
+
+async function serviceStatus() {
+  const { data, error } = await admin.rpc('relay_service_status');
+  if (error) throw new RequestError(500, 'Could not load Relay service status.');
+  return { status: data ?? {} };
+}
+
+async function listPlatformAdmins(user: User) {
+  const role = await requirePlatformAdmin(user);
+  const { data: grants, error } = await admin
+    .from('site_admins')
+    .select('user_id, role, granted_at')
+    .order('granted_at', { ascending: true });
+  if (error) throw new RequestError(500, 'Could not load platform administrators.');
+  const userIds = (grants ?? []).map((grant: Row) => grant.user_id);
+  const { data: profiles, error: profileError } = userIds.length
+    ? await admin.from('profiles').select('user_id, unique_id, display_name').in('user_id', userIds)
+    : { data: [], error: null };
+  if (profileError) throw new RequestError(500, 'Could not load platform administrators.');
+  const profileById = new Map((profiles ?? []).map((profile: Row) => [profile.user_id, profile]));
+  return {
+    site_role: role,
+    administrators: (grants ?? []).map((grant: Row) => {
+      const profile = profileById.get(grant.user_id) ?? {};
+      return {
+        unique_id: profile.unique_id ?? null,
+        display_name: profile.display_name ?? 'Unavailable account',
+        role: grant.role,
+        granted_at: grant.granted_at,
+        is_self: grant.user_id === user.id,
+      };
+    }),
+  };
+}
+
+async function grantPlatformAdmin(user: User, payload: Payload) {
+  await requirePlatformOwner(user);
+  const target = await profileForUniqueId(requiredUniqueId(payload.uniqueId));
+  if (!target || target.user_id === user.id) throw new RequestError(400, 'Choose another registered Relay account.');
+  const { error } = await admin.rpc('grant_platform_admin', {
+    p_actor_id: user.id,
+    p_target_user_id: target.user_id,
+  });
+  if (error) throw new RequestError(400, 'Could not assign that administrator.');
+  return { assigned: true, unique_id: target.unique_id };
+}
+
+async function revokePlatformAdmin(user: User, payload: Payload) {
+  await requirePlatformOwner(user);
+  const target = await profileForUniqueId(requiredUniqueId(payload.uniqueId));
+  if (!target) throw new RequestError(404, 'That administrator could not be found.');
+  const { data, error } = await admin.rpc('revoke_platform_admin', {
+    p_actor_id: user.id,
+    p_target_user_id: target.user_id,
+  });
+  if (error) throw new RequestError(400, 'Could not remove that administrator.');
+  if (!data) throw new RequestError(404, 'That administrator could not be found.');
+  return { removed: true, unique_id: target.unique_id };
+}
+
+async function closeRoomAsPlatformAdmin(user: User, payload: Payload) {
+  const role = await requirePlatformAdmin(user);
+  const roomId = requiredUuid(payload.roomId, 'Room');
+  const reason = optionalText(payload.reason, 240);
+  const { data, error } = await admin.rpc('close_room_by_platform_admin', {
+    p_actor_id: user.id,
+    p_room_id: roomId,
+    p_reason: reason,
+  });
+  if (error) throw new RequestError(400, 'Could not close that room.');
+  if (!data) throw new RequestError(404, 'That room is no longer available.');
+  return { closed: true, site_role: role };
 }
 
 Deno.serve(async (request) => {
@@ -1656,11 +1787,14 @@ Deno.serve(async (request) => {
     const payload = await request.json() as Payload;
     action = typeof payload.action === 'string' ? payload.action : 'unknown';
     const user = await requireUser(request);
+    await requireRegistered(user);
     await touchActivity(user);
 
     switch (action) {
       case 'bootstrap':
         return json(request, await listRooms(user));
+      case 'service_status':
+        return json(request, await serviceStatus());
       case 'heartbeat':
         return json(request, await heartbeat(user, payload));
       case 'list_public_rooms':
@@ -1671,6 +1805,8 @@ Deno.serve(async (request) => {
         return json(request, { room: await updateRoom(user, payload) });
       case 'join_room':
         return json(request, { room: await joinRoom(user, payload) });
+      case 'create_direct':
+        return json(request, await createDirectConversation(user, payload), 201);
       case 'list_messages':
         return json(request, await listMessages(user, payload));
       case 'send_message':
@@ -1717,6 +1853,14 @@ Deno.serve(async (request) => {
         return json(request, await getProfile(user, payload));
       case 'platform_metrics':
         return json(request, await platformMetrics(user));
+      case 'list_platform_admins':
+        return json(request, await listPlatformAdmins(user));
+      case 'grant_platform_admin':
+        return json(request, await grantPlatformAdmin(user, payload));
+      case 'revoke_platform_admin':
+        return json(request, await revokePlatformAdmin(user, payload));
+      case 'close_room_as_platform_admin':
+        return json(request, await closeRoomAsPlatformAdmin(user, payload));
       default:
         throw new RequestError(400, 'That chat action is not supported.');
     }

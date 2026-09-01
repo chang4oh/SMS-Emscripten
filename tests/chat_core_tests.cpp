@@ -35,7 +35,7 @@ int main() {
     const auto profile = engine.normalizeProfile(" user-1 ", "  Ada Lovelace  ", " 2026-08-31T00:00:00Z ");
     check(profile.id == "user-1", "profile ID is trimmed");
     check(profile.displayName == "Ada Lovelace", "profile name is trimmed");
-    check(profile.authKind == "local_guest", "local profile kind is stable");
+    check(profile.authKind == "registered", "profile kind is registered");
     expectInvalidArgument("blank profile name", [&] {
         engine.normalizeProfile("user", "   ", "2026-08-31T00:00:00Z");
     });
@@ -51,7 +51,7 @@ int main() {
         "2026-08-31T00:00:00Z", "2026-08-31T00:00:00Z"
     );
     check(generatedRoom.name == generatedOne, "blank room name uses generated room name");
-    check(generatedRoom.syncState == "local", "new local room is marked local");
+    check(generatedRoom.syncState == "cloud", "new room is marked for cloud sync");
     const auto privateRoom = engine.createRoom(
         "room-private", "Private room", "user-1", "private", true, true,
         "2026-08-31T00:00:00Z", "2026-08-31T00:00:00Z"
@@ -76,7 +76,7 @@ int main() {
     );
     check(message.authorDisplayName == "Ada", "message author name is trimmed");
     check(message.body == "Hello world", "message body is trimmed");
-    check(message.serverCreatedAt.empty(), "new local message has no server timestamp");
+    check(message.serverCreatedAt.empty(), "new message has no server timestamp before cloud delivery");
     check(engine.formatMessage("Ada", "Hello") == "Ada: Hello", "message formatting is stable");
     expectInvalidArgument("blank message", [&] {
         engine.createMessage(

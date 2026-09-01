@@ -28,13 +28,13 @@
     <article class="legal-card">
         <p class="eyebrow">RELAY · PRIVACY NOTICE</p>
         <h1>Clear about the information that makes chat work.</h1>
-        <p class="legal-intro">This notice explains what Relay currently stores and uses. Relay is a web chat application with a local-first browser cache and optional cloud sign-in. It is written for the service as it exists today—not for features that may be added later.</p>
-        <p class="legal-meta">Last updated August 29, 2026</p>
+        <p class="legal-intro">This notice explains what Relay currently stores and uses. Relay is an account-based, cloud-connected web chat service. It is written for the service as it exists today—not for features that may be added later.</p>
+        <p class="legal-meta">Last updated August 31, 2026</p>
 
         <div class="legal-facts" aria-label="Privacy highlights">
-            <div class="legal-fact"><strong>Guest-ready</strong><span>A browser can use Relay with an anonymous temporary identity.</span></div>
-            <div class="legal-fact"><strong>Local-first</strong><span>Rooms and messages are cached in the browser for offline use.</span></div>
-            <div class="legal-fact"><strong>AI boundary</strong><span>No AI provider is connected to Relay today.</span></div>
+            <div class="legal-fact"><strong>Account-based</strong><span>A Relay account is required to use rooms, friends, and chat.</span></div>
+            <div class="legal-fact"><strong>Cloud history</strong><span>Messages and rooms are stored with the service, not as an offline chat cache.</span></div>
+            <div class="legal-fact"><strong>AI boundary</strong><span>No external AI provider is connected to Relay today.</span></div>
         </div>
 
         <div class="legal-content">
@@ -42,17 +42,18 @@
                 <h2>Information Relay handles</h2>
                 <p>Relay handles the information needed to identify participants, run rooms, and deliver messages.</p>
                 <ul>
-                    <li><strong>Profile information:</strong> a short Relay Unique ID, your display name, selected message color, account type, account and activity timestamps, and prior display names when you change your name.</li>
+                    <li><strong>Profile information:</strong> a short Relay Unique ID, your display name, selected message color, account and activity timestamps, and prior display names when you change your name.</li>
                     <li><strong>Chat and room information:</strong> message text, message time, author display name and Unique ID, room names, room access settings, membership and moderation records, and room roles.</li>
-                    <li><strong>Account information:</strong> if you choose to upgrade from a guest, Supabase Auth processes your email and password or the Google identity information used for sign-in. Relay may show the email associated with a signed-in account inside your account area.</li>
+                    <li><strong>Account information:</strong> Supabase Auth processes the email and password or Google identity information you use to sign in. Relay may show the email associated with your account inside your account area.</li>
                     <li><strong>Service activity:</strong> a short-lived presence signal and recent activity time so Relay can show aggregate online counts and keep active sessions working.</li>
+                    <li><strong>Ephemeral typing:</strong> when you type in an open room, current room members may receive an “is typing” signal. A host or moderator can optionally enable short live typing previews for that room. These signals are not added to Relay’s chat history, application database tables, or browser storage.</li>
                 </ul>
             </section>
 
             <section class="legal-section">
-                <h2>Browser storage and temporary identities</h2>
-                <p>Relay stores a local cache of your profile, rooms, messages, and unsent-message queue in this browser using IndexedDB. The cloud sign-in session is also persisted by the authentication client so that the same browser can resume the same identity.</p>
-                <p>Choosing “Continue as guest” creates an anonymous cloud identity rather than requiring an email address. Clearing browser data, using a different browser profile, or signing out can prevent that browser from returning to the same locally cached session.</p>
+                <h2>Browser storage and account sessions</h2>
+                <p>Relay does not use browser storage as an offline chat database or an unsent-message queue. Your rooms and message history are loaded from Relay’s cloud service when you are signed in.</p>
+                <p>Supabase’s authentication client may keep a protected sign-in session in the browser so you can return without entering your credentials each visit. Signing out or clearing relevant browser data can end that browser session; it does not by itself erase Relay’s cloud history.</p>
             </section>
 
             <section class="legal-section">
@@ -64,20 +65,19 @@
 
             <section class="legal-section">
                 <h2>How the information is used and hosted</h2>
-                <p>Relay uses this information to create and join rooms, synchronize messages, apply room roles and bans, operate friends for signed-in accounts, keep an offline queue, and calculate limited aggregate service metrics.</p>
+                <p>Relay uses this information to create and join rooms, synchronize messages, apply room roles and bans, operate friends, deliver ephemeral typing signals, maintain account sessions, and calculate limited aggregate service metrics.</p>
                 <p>The Relay web application is hosted on Vercel. Cloud authentication, database records, real-time message delivery, and service functions are provided through Supabase. Google is involved only when you choose the Google sign-in path. Those services process information as needed to provide their parts of the service.</p>
             </section>
 
             <section class="legal-section">
                 <h2>Retention and room cleanup</h2>
-                <p>Messages are retained with their chat history. When a room becomes empty, Relay removes it from the active product and archives it. When a host deletes a room, Relay marks it deleted and archived; the current application does not promise immediate erasure of every historical record.</p>
-                <p>Relay has a scheduled cleanup that ends active room memberships for anonymous guests after about 30 days without activity. This cleanup is intended to stop inactive guests from continuing to occupy rooms. It does not erase the chat history already associated with those rooms.</p>
-                <p>Browser-cached information remains on your device until you clear the relevant browser storage or it is replaced by normal app use.</p>
+                <p>Messages are retained with their chat history. When a room becomes empty, Relay removes it from the active product and archives it. A room host can close a room, and a Relay site owner or administrator can close any room when needed, with an optional recorded reason. Closing or deleting a room removes it from the active product while retaining history and moderation records for safety and review.</p>
+                <p>Relay does not promise immediate erasure of every historical record. Account, room, and message retention may be adjusted as the service develops and this notice will be updated when a material change is made available.</p>
             </section>
 
             <section class="legal-section">
                 <h2>AI features today</h2>
-                <p>Relay includes controls for a site assistant and room AI users, but no AI provider is connected today. Those controls do not send chat history to an AI service, and Relay does not currently generate summaries or automated AI replies.</p>
+                <p>Relay’s Room Helper is a free, rule-based feature that can reply when a person explicitly mentions it in a room. Room hosts and moderators can add, pause, or remove AI users; changing those controls does not remove their earlier messages from room history. Relay does not currently send room history to an external AI provider or use an external AI model to generate summaries or replies.</p>
             </section>
 
             <section class="legal-section">

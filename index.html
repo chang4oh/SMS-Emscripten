@@ -1,561 +1,177 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
+    <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#0b1020">
-    <title>Relay — Chat that stays yours</title>
+    <meta name="theme-color" content="#12131a">
+    <meta name="description" content="Relay is an account-only space for rooms, friends, and focused conversation.">
+    <title>Relay</title>
     <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="relay.css">
 </head>
 <body>
-<div class="app-shell">
-    <aside class="sidebar" aria-label="Primary navigation">
-        <header class="brand">
-            <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></div>
-            <div>
-                <p class="eyebrow">RELAY</p>
-                <h1>Gather, clearly.</h1>
-            </div>
-        </header>
-        <p class="brand-copy">Local-first conversations with simple rooms, real ownership, and a clear line between people and AI.</p>
+<section id="relay-auth" class="relay-auth" aria-labelledby="auth-title">
+    <div class="relay-auth-glow glow-one" aria-hidden="true"></div>
+    <div class="relay-auth-glow glow-two" aria-hidden="true"></div>
+    <header class="relay-auth-brand">
+        <span class="relay-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span>Relay</span>
+    </header>
 
-        <section class="account-card" aria-labelledby="profile-heading">
-            <div class="account-heading">
-                <div class="avatar" id="profile-avatar" aria-hidden="true">?</div>
-                <div>
-                    <p class="eyebrow">YOUR IDENTITY</p>
-                    <h2 id="profile-heading">Loading profile</h2>
-                </div>
-                <button id="account-btn" class="icon-button subtle" type="button" aria-label="Open account options">•••</button>
-            </div>
-            <label class="sr-only" for="profile-name">Display name</label>
-            <input id="profile-name" class="profile-name-input" type="text" maxlength="40" autocomplete="nickname"
-                   placeholder="Choose a display name">
-            <label class="inline-label" for="profile-color">New-message color</label>
-            <select id="profile-color" aria-label="New-message color">
-                <option value="sky">Sky</option>
-                <option value="violet">Violet</option>
-                <option value="rose">Rose</option>
-                <option value="amber">Amber</option>
-                <option value="mint">Mint</option>
-                <option value="coral">Coral</option>
-                <option value="slate">Slate</option>
-                <option value="indigo">Indigo</option>
-            </select>
-            <button id="save-profile-btn" class="text-action" type="button">Save profile</button>
-            <div class="identity-stack">
-                <span class="identity-label">UNIQUE ID</span>
-                <button id="copy-unique-id-btn" class="identity-value copyable" type="button" title="Copy unique ID">Loading…</button>
-                <span id="profile-account-state" class="identity-status">Connecting…</span>
-                <span id="profile-created" class="identity-date"></span>
-            </div>
+    <div class="auth-card">
+        <div class="auth-card-heading">
+            <span class="auth-kicker">YOUR CONVERSATION, CONNECTED</span>
+            <h1 id="auth-title">Welcome to Relay</h1>
+            <p id="auth-copy">Sign in to continue to your rooms and messages.</p>
+        </div>
+
+        <form id="auth-sign-in-form" class="auth-form" novalidate>
+            <label for="auth-sign-in-email">Email</label>
+            <input id="auth-sign-in-email" type="email" autocomplete="email" placeholder="you@example.com" required>
+            <label for="auth-sign-in-password">Password</label>
+            <input id="auth-sign-in-password" type="password" autocomplete="current-password" required>
+            <button id="auth-forgot-password" class="auth-link-button" type="button">Forgot password?</button>
+            <button id="auth-sign-in-submit" class="button primary wide" type="submit">Log in</button>
+            <button id="auth-google-sign-in" class="auth-provider-button" type="button"><span aria-hidden="true">G</span> Continue with Google</button>
+            <p class="auth-switch">Need an account? <button id="auth-show-sign-up" class="auth-link-button" type="button">Create one</button></p>
+        </form>
+
+        <form id="auth-sign-up-form" class="auth-form" novalidate hidden>
+            <label for="auth-sign-up-email">Email</label>
+            <input id="auth-sign-up-email" type="email" autocomplete="email" placeholder="you@example.com" required>
+            <label for="auth-sign-up-display-name">Display name <span class="field-optional">(optional)</span></label>
+            <input id="auth-sign-up-display-name" type="text" maxlength="40" autocomplete="nickname" placeholder="A unique public name">
+            <p class="field-help">Your display name is public and unique. Leave it blank to receive a generated name you can change later.</p>
+            <label for="auth-sign-up-password">Password</label>
+            <input id="auth-sign-up-password" type="password" minlength="8" autocomplete="new-password" required>
+            <label for="auth-sign-up-password-confirm">Confirm password</label>
+            <input id="auth-sign-up-password-confirm" type="password" minlength="8" autocomplete="new-password" required>
+            <p class="auth-terms">By creating an account, you agree to Relay’s <a href="terms.html">Terms</a> and <a href="privacy.html">Privacy notice</a>.</p>
+            <button id="auth-sign-up-submit" class="button primary wide" type="submit">Create account</button>
+            <button id="auth-google-sign-up" class="auth-provider-button" type="button"><span aria-hidden="true">G</span> Continue with Google</button>
+            <p class="auth-switch">Already have an account? <button id="auth-show-sign-in" class="auth-link-button" type="button">Log in</button></p>
+        </form>
+
+        <form id="auth-recovery-form" class="auth-form" novalidate hidden>
+            <label for="auth-recovery-email">Account email</label>
+            <input id="auth-recovery-email" type="email" autocomplete="email" placeholder="you@example.com" required>
+            <p class="field-help">If an account exists for this address, Relay will send a recovery link.</p>
+            <button id="auth-recovery-submit" class="button primary wide" type="submit">Send recovery link</button>
+            <p class="auth-switch"><button id="auth-back-to-sign-in" class="auth-link-button" type="button">Back to log in</button></p>
+        </form>
+        <form id="auth-new-password-form" class="auth-form" novalidate hidden>
+            <label for="auth-new-password">New password</label>
+            <input id="auth-new-password" type="password" minlength="8" autocomplete="new-password" required>
+            <label for="auth-new-password-confirm">Confirm new password</label>
+            <input id="auth-new-password-confirm" type="password" minlength="8" autocomplete="new-password" required>
+            <p class="field-help">Choose a new password to finish your account recovery.</p>
+            <button id="auth-new-password-submit" class="button primary wide" type="submit">Save new password</button>
+        </form>
+        <p id="auth-alert" class="form-error" role="alert" aria-live="polite"></p>
+    </div>
+    <footer class="relay-auth-footer"><a href="privacy.html">Privacy</a><span aria-hidden="true">•</span><a href="terms.html">Terms</a></footer>
+</section>
+
+<div id="relay-app" class="relay-shell" hidden>
+    <nav class="relay-rail" aria-label="Relay navigation">
+        <button id="nav-home" class="rail-button is-active" type="button" aria-label="Relay home" title="Relay home"><span class="relay-mark" aria-hidden="true"><i></i><i></i><i></i></span></button>
+        <button id="nav-inbox" class="rail-button" type="button" aria-label="Inbox" title="Inbox"><span aria-hidden="true">⌁</span><b id="inbox-badge" hidden>0</b></button>
+        <button id="nav-discover" class="rail-button" type="button" aria-label="Discover public rooms" title="Discover rooms"><span aria-hidden="true">◌</span></button>
+        <span class="rail-divider" aria-hidden="true"></span>
+        <button id="create-room-rail" class="rail-button rail-add" type="button" aria-label="Create a room" title="Create a room">+</button>
+        <button id="join-room-rail" class="rail-button" type="button" aria-label="Join a private room" title="Join a room">↗</button>
+        <span class="rail-spacer"></span>
+        <button id="nav-profile" class="rail-profile" type="button" aria-label="Open profile and settings" title="Profile and settings"><span id="rail-profile-initials">?</span><i class="presence-dot" aria-hidden="true"></i></button>
+    </nav>
+
+    <aside class="relay-sidebar" aria-label="Rooms and conversations">
+        <div class="sidebar-top"><button id="command-button" class="command-trigger" type="button"><span>Search Relay</span><kbd>Ctrl K</kbd></button></div>
+        <div class="sidebar-nav">
+            <button id="sidebar-home" class="sidebar-page-button is-active" type="button"><span aria-hidden="true">✦</span>Home</button>
+            <button id="sidebar-friends" class="sidebar-page-button" type="button"><span aria-hidden="true">♧</span>Friends <b id="friend-request-badge" hidden>0</b></button>
+            <button id="sidebar-inbox" class="sidebar-page-button" type="button"><span aria-hidden="true">⌁</span>Inbox</button>
+        </div>
+        <section class="sidebar-section" aria-labelledby="directs-heading">
+            <div class="sidebar-section-heading"><h2 id="directs-heading">Directs</h2><button id="new-direct-button" class="bare-icon" type="button" title="Start a direct conversation" aria-label="Start a direct conversation">+</button></div>
+            <div id="direct-list" class="relay-room-list compact-list"></div><p id="empty-direct-list" class="sidebar-empty">Friends appear here when you start a conversation.</p>
         </section>
-
-        <nav class="nav-actions" aria-label="Workspace">
-            <button id="browse-rooms-btn" class="nav-button" type="button">
-                <span class="nav-icon" aria-hidden="true">⌁</span><span>Discover public rooms</span>
-            </button>
-            <button id="friends-btn" class="nav-button" type="button">
-                <span class="nav-icon" aria-hidden="true">♧</span><span>Friends</span>
-            </button>
-            <button id="metrics-btn" class="nav-button" type="button">
-                <span class="nav-icon" aria-hidden="true">◒</span><span>Platform metrics</span>
-            </button>
-        </nav>
-
-        <section class="rooms-section" aria-labelledby="rooms-heading">
-            <div class="section-heading">
-                <div>
-                    <p class="eyebrow">WORKSPACES</p>
-                    <h2 id="rooms-heading">Your rooms</h2>
-                </div>
-                <div class="room-actions">
-                    <button id="join-room-btn" class="compact-button" type="button" title="Join a room by name">Join</button>
-                    <button id="create-room-btn" class="compact-button primary-compact" type="button" title="Create a room">New</button>
-                </div>
-            </div>
-            <nav id="room-list" class="room-list" aria-label="Your chat rooms"></nav>
-            <p id="empty-room-list" class="empty-rooms" hidden>Discover a public room, or join one with its name and password.</p>
+        <section class="sidebar-section rooms-section" aria-labelledby="rooms-heading">
+            <div class="sidebar-section-heading"><h2 id="rooms-heading">Rooms</h2><span class="sidebar-actions"><button id="join-room-button" class="bare-icon" type="button" title="Join a room" aria-label="Join a room">↗</button><button id="create-room-button" class="bare-icon" type="button" title="Create a room" aria-label="Create a room">+</button></span></div>
+            <div id="room-list" class="relay-room-list"></div><p id="empty-room-list" class="sidebar-empty">Create a room or discover a public one.</p>
         </section>
-
-        <footer class="sidebar-footer">
-            <div class="connection-status">
-                <span class="presence-dot" aria-hidden="true"></span>
-                <span id="connection-label">Local storage ready</span>
-            </div>
-            <nav class="legal-links" aria-label="Legal information">
-                <a href="privacy.html">Privacy</a>
-                <span aria-hidden="true">·</span>
-                <a href="terms.html">Terms</a>
-            </nav>
+        <footer class="sidebar-user">
+            <button id="profile-button" class="profile-summary" type="button"><span id="profile-avatar" class="profile-avatar" aria-hidden="true">?</span><span class="profile-summary-copy"><strong id="profile-name">Loading…</strong><small id="profile-unique-id">—</small></span></button>
+            <button id="connection-button" class="bare-icon" type="button" title="Connection status" aria-label="Connection status">◉</button><button id="admin-metrics-button" class="bare-icon" type="button" title="Platform metrics" aria-label="Platform metrics" hidden>⌘</button>
         </footer>
     </aside>
 
-    <main class="chat-panel">
-        <header class="room-header">
-            <div class="room-title-wrap">
-                <p id="room-kicker" class="eyebrow">YOUR CONVERSATION</p>
-                <div class="room-title-row">
-                    <h2 id="room-title">Preparing your chat…</h2>
-                    <span id="room-access-badge" class="badge" hidden></span>
-                    <span id="room-ai-badge" class="badge accent" hidden></span>
-                </div>
-                <p id="room-subtitle" class="room-subtitle">Messages are saved locally first.</p>
-            </div>
-            <div class="room-header-actions">
-                <button id="members-btn" class="header-button" type="button">People</button>
-                <button id="edit-room-btn" class="header-button" type="button">Room settings</button>
-            </div>
-        </header>
-
-        <p id="status" role="status" class="status">Preparing local chat…</p>
-        <button id="show-earlier-messages-btn" class="timeline-control" type="button" hidden>Show earlier messages</button>
-        <section id="chat-box" class="chat-box" role="log" aria-live="polite" aria-relevant="additions text"
-                 aria-label="Chat messages"></section>
-        <button id="jump-to-latest-btn" class="timeline-control" type="button" hidden>Jump to latest</button>
-
-        <form id="message-form" class="message-form">
-            <label class="sr-only" for="message-input">Message</label>
-            <textarea id="message-input" rows="1" maxlength="2000" autocomplete="off"
-                      placeholder="Write a message…" disabled></textarea>
-            <div class="composer-actions">
-                <span class="composer-hint"><kbd>Enter</kbd> to send <span aria-hidden="true">·</span> <kbd>Shift Enter</kbd> for a new line</span>
-                <button id="send-btn" class="send-button" type="submit" disabled>Send <span aria-hidden="true">↗</span></button>
-            </div>
-        </form>
+    <main class="relay-main">
+        <header id="relay-header" class="relay-header"><div class="header-title"><span id="header-mark" class="header-mark" aria-hidden="true">✦</span><div><p id="header-kicker">RELAY</p><h1 id="header-title">Home</h1></div></div><div class="header-actions"><button id="header-search-button" class="header-icon" type="button" title="Search Relay" aria-label="Search Relay">⌕</button><button id="header-people-button" class="header-icon" type="button" title="People and room details" aria-label="People and room details" hidden>♧</button><button id="header-settings-button" class="header-icon" type="button" title="Room settings" aria-label="Room settings" hidden>⚙</button></div></header>
+        <p id="relay-status" class="relay-status" role="status" aria-live="polite"></p><section id="relay-view" class="relay-view" aria-live="polite"></section>
     </main>
 
-    <aside id="context-rail" class="context-rail" aria-label="Room context">
-        <button id="mobile-context-close-btn" class="icon-button mobile-context-close" type="button" aria-label="Close room details">×</button>
-        <div class="context-tabs" role="tablist" aria-label="Room context">
-            <button class="context-tab is-active" type="button" role="tab" aria-selected="true"
-                    aria-controls="context-info" id="context-info-tab" data-context="info">Info</button>
-            <button class="context-tab" type="button" role="tab" aria-selected="false"
-                    aria-controls="context-members" id="context-members-tab" data-context="members">People</button>
-            <button class="context-tab" type="button" role="tab" aria-selected="false"
-                    aria-controls="context-assistant" id="context-assistant-tab" data-context="assistant">Assistant</button>
-        </div>
-
-        <section id="context-info" class="context-pane" role="tabpanel" aria-labelledby="context-info-tab">
-            <p class="eyebrow">ROOM AT A GLANCE</p>
-            <h2 id="context-room-name">No room selected</h2>
-            <dl class="detail-list">
-                <div><dt>Access</dt><dd id="context-access">—</dd></div>
-                <div><dt>Message colors</dt><dd id="context-colors">—</dd></div>
-                <div><dt>In-room AI</dt><dd id="context-ai">—</dd></div>
-            </dl>
-            <button id="leave-room-btn" class="danger-link" type="button" hidden>Leave room</button>
-        </section>
-
-        <section id="context-members" class="context-pane" role="tabpanel" aria-labelledby="context-members-tab" hidden>
-            <div class="pane-heading">
-                <div>
-                    <p class="eyebrow">PARTICIPANTS</p>
-                    <h2>People here</h2>
-                </div>
-                <button id="refresh-members-btn" class="icon-button subtle" type="button" aria-label="Refresh members">↻</button>
-            </div>
-            <div id="context-member-list" class="member-list"></div>
-        </section>
-
-        <section id="context-assistant" class="context-pane" role="tabpanel" aria-labelledby="context-assistant-tab" hidden>
-            <p class="eyebrow">SITE ASSISTANT</p>
-            <h2>Helpful, with a boundary.</h2>
-            <p>Relay Guide explains the app and can make a private, on-device brief of the room currently open.</p>
-            <div class="assistant-boundary">
-                <span class="mini-orb" aria-hidden="true">✦</span>
-                <p id="assistant-state">Relay Guide runs in this browser. It never sends room messages to an outside AI service.</p>
-            </div>
-            <div id="assistant-response" class="assistant-response" role="status" aria-live="polite"></div>
-            <div class="assistant-prompts" aria-label="Suggested Relay Guide questions">
-                <button type="button" data-assistant-prompt="What can I do here?">What can I do?</button>
-                <button type="button" data-assistant-prompt="How do private rooms work?">Private rooms</button>
-                <button type="button" data-assistant-prompt="Summarize this room">Room brief</button>
-            </div>
-            <form id="assistant-form" class="assistant-form">
-                <label class="sr-only" for="assistant-input">Ask Relay Guide</label>
-                <input id="assistant-input" type="text" maxlength="280" autocomplete="off" placeholder="Ask about Relay or this room">
-                <button id="assistant-submit-btn" class="compact-button" type="submit">Ask</button>
-            </form>
-            <button id="summarize-room-btn" class="outline-button" type="button">Create on-device room brief</button>
-        </section>
-    </aside>
+    <aside id="relay-people" class="relay-people" aria-label="Room details" hidden><div class="people-heading"><div><p class="section-kicker">ROOM DETAILS</p><h2 id="people-room-name">People</h2></div><button id="close-people-button" class="bare-icon" type="button" aria-label="Close people panel">×</button></div><div id="people-content" class="people-content"></div></aside>
+    <nav class="relay-bottom-nav" aria-label="Mobile navigation"><button id="mobile-home" type="button">Home</button><button id="mobile-inbox" type="button">Inbox</button><button id="mobile-create" type="button">Create</button><button id="mobile-discover" type="button">Discover</button><button id="mobile-profile" type="button">Profile</button></nav>
 </div>
 
-<nav class="mobile-nav" aria-label="Mobile navigation">
-    <button id="mobile-rooms-btn" type="button">Rooms</button>
-    <button id="mobile-browse-btn" type="button">Discover</button>
-    <button id="mobile-create-btn" type="button">Create</button>
-    <button id="mobile-people-btn" type="button">People</button>
-    <button id="mobile-account-btn" type="button">Profile</button>
-</nav>
+<dialog id="room-dialog" class="relay-modal" aria-labelledby="room-dialog-title"><form id="room-form" method="dialog" novalidate><div class="modal-heading"><div><p id="room-dialog-kicker" class="section-kicker">NEW ROOM</p><h2 id="room-dialog-title">Create a room</h2></div><button id="close-room-dialog" class="bare-icon" type="button" aria-label="Close">×</button></div><input id="room-dialog-mode" type="hidden" value="create"><section id="room-create-fields"><label for="room-name-input">Room name <span class="field-optional">(optional)</span></label><input id="room-name-input" type="text" maxlength="80" autocomplete="off" placeholder="e.g. river-studio"><p class="field-help">Leave blank for a short generated name.</p><label for="room-access-input">Visibility</label><select id="room-access-input"><option value="public">Public — visible in Discover</option><option value="private">Private — join with a password</option></select><div id="room-password-wrap" hidden><label for="room-password-input">Private room password</label><input id="room-password-input" type="password" minlength="8" maxlength="128" autocomplete="new-password"></div><label class="switch-row"><input id="room-colors-input" type="checkbox" checked><span>Allow members to use their message color</span></label><label class="switch-row"><input id="room-assistant-input" type="checkbox"><span>Enable Relay Guide in this room</span></label><label class="switch-row"><input id="room-ai-user-input" type="checkbox"><span>Enable AI users</span></label></section><section id="room-join-fields" hidden><label for="join-room-name-input">Room name</label><input id="join-room-name-input" type="text" maxlength="80" autocomplete="off" placeholder="The exact room name" spellcheck="false"><label for="join-room-password-input">Password <span class="field-optional">(only for private rooms)</span></label><input id="join-room-password-input" type="password" maxlength="128" autocomplete="current-password"><p class="field-help">Private rooms are never listed in Discover.</p></section><p id="room-dialog-error" class="form-error" role="alert"></p><div class="modal-actions"><button id="cancel-room-dialog" class="button secondary" type="button">Cancel</button><button id="submit-room-dialog" class="button primary" type="submit">Create room</button></div></form></dialog>
 
-<dialog id="room-dialog" aria-labelledby="room-dialog-title">
-    <form id="room-form" method="dialog">
-        <input id="room-form-mode" type="hidden" value="create">
-        <div class="dialog-heading">
-            <div>
-                <p class="eyebrow">ROOM SETTINGS</p>
-                <h2 id="room-dialog-title">Create a chat room</h2>
-            </div>
-            <button id="close-room-dialog-btn" class="icon-button" type="button" aria-label="Close room settings">×</button>
-        </div>
+<dialog id="profile-dialog" class="relay-modal" aria-labelledby="profile-dialog-title"><form id="profile-form" method="dialog" novalidate><div class="modal-heading"><div><p class="section-kicker">ACCOUNT</p><h2 id="profile-dialog-title">Profile and settings</h2></div><button id="close-profile-dialog" class="bare-icon" type="button" aria-label="Close">×</button></div><div class="profile-dialog-identity"><span id="profile-dialog-avatar" class="profile-avatar large" aria-hidden="true">?</span><div><strong id="profile-dialog-current-name">—</strong><small id="profile-dialog-current-id">—</small></div></div><label for="profile-display-name-input">Display name</label><input id="profile-display-name-input" type="text" maxlength="40" autocomplete="nickname"><p class="field-help">Display names are unique. Previous public names remain listed on your profile when you allow aliases.</p><label for="profile-color-input">New message color</label><select id="profile-color-input"><option value="sky">Sky</option><option value="violet">Violet</option><option value="rose">Rose</option><option value="amber">Amber</option><option value="mint">Mint</option><option value="coral">Coral</option><option value="slate">Slate</option><option value="indigo">Indigo</option></select><label class="switch-row"><input id="profile-show-created-input" type="checkbox"><span>Show account creation date on my profile</span></label><label class="switch-row"><input id="profile-show-aliases-input" type="checkbox"><span>Show previous public names on my profile</span></label><label class="switch-row"><input id="profile-visibility-input" type="checkbox" checked><span>Let people look up my profile by Unique ID</span></label><section id="platform-admin-panel" class="platform-admin-panel" hidden><p class="section-kicker">PLATFORM ADMINISTRATORS</p><p class="field-help">Owners can assign or remove administrators. Admins can view sensitive operational metrics and close rooms.</p><div id="platform-admin-list" class="platform-admin-list"></div><div id="platform-admin-assign" class="admin-assign"><input id="platform-admin-unique-id" type="text" maxlength="14" placeholder="U-ABCDEF123456" autocomplete="off"><button id="platform-admin-grant" class="small-button primary" type="button">Assign admin</button></div></section><p id="profile-dialog-error" class="form-error" role="alert"></p><div class="modal-actions"><button id="profile-sign-out" class="button danger" type="button">Sign out</button><button id="save-profile-dialog" class="button primary" type="submit">Save changes</button></div><button id="profile-link-google" class="auth-provider-button" type="button"><span aria-hidden="true">G</span> Connect Google sign-in</button></form></dialog>
 
-        <p id="room-permission-note" class="permission-note" role="status" hidden></p>
+<dialog id="command-dialog" class="relay-command" aria-labelledby="command-title"><form method="dialog"><div class="command-heading"><span id="command-title">Jump to a room, friend, or page</span><kbd>Esc</kbd></div><label class="sr-only" for="command-input">Search Relay</label><input id="command-input" type="search" autocomplete="off" placeholder="Search rooms, friends, or type # / @"><div id="command-results" class="command-results" role="listbox"></div><p class="command-tip">Use <kbd>↑</kbd><kbd>↓</kbd> then <kbd>Enter</kbd> to open a result.</p></form></dialog>
 
-        <fieldset id="room-settings-fields">
-            <label for="room-name">Room name <span class="muted" id="room-name-optional">(optional)</span></label>
-            <input id="room-name" type="text" maxlength="80" autocomplete="off"
-                   placeholder="A short name will be generated">
-            <p class="form-help">Room names are unique across active rooms. Share the exact name for a private room.</p>
-
-            <label for="room-access">Access</label>
-            <select id="room-access">
-                <option value="public">Public — listed in Discover</option>
-                <option value="private">Private — name and password required</option>
-            </select>
-
-            <div id="password-fields" class="password-fields" hidden>
-                <label for="room-password">Private room password</label>
-                <input id="room-password" type="password" minlength="8" maxlength="128" autocomplete="new-password">
-                <p class="form-help">Passwords are checked only by the secure server and are never saved in this browser.</p>
-            </div>
-
-            <label class="checkbox-row" for="room-ai-enabled">
-                <input id="room-ai-enabled" type="checkbox">
-                <span>
-                    <strong>Enable AI assistant</strong>
-                    <small>This controls the room’s assistant feature. It does not add a chat participant or send history to a provider by itself.</small>
-                </span>
-            </label>
-
-            <label class="checkbox-row" for="room-colors-enabled">
-                <input id="room-colors-enabled" type="checkbox" checked>
-                <span>
-                    <strong>Allow font colors</strong>
-                    <small>On by default. A person’s selected color affects only messages they send after changing it.</small>
-                </span>
-            </label>
-        </fieldset>
-
-        <section class="settings-subsection" aria-labelledby="ai-users-heading">
-            <div class="subsection-heading">
-                <div>
-                    <p class="eyebrow">AI USERS</p>
-                    <h3 id="ai-users-heading">Chat participants</h3>
-                </div>
-            </div>
-            <p class="form-help">AI users are separate from the site assistant. Removing one disables it; its previous messages remain in history.</p>
-            <div id="room-ai-user-list" class="ai-user-list"></div>
-            <div class="inline-add ai-user-add">
-                <label class="sr-only" for="new-ai-user-name">AI user display name</label>
-                <input id="new-ai-user-name" type="text" maxlength="40" placeholder="Helper display name">
-                <label class="sr-only" for="new-ai-user-handle">AI user handle</label>
-                <input id="new-ai-user-handle" type="text" maxlength="24" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="@handle (optional)">
-                <button id="add-ai-user-btn" class="compact-button" type="button">Add</button>
-            </div>
-            <p class="form-help">Room Helpers are free, deterministic, and mention-only. Use <code>@handle help</code>, <code>brief</code>, <code>topics</code>, <code>rules</code>, or <code>status</code>. They never call an outside AI service.</p>
+<dialog id="settings-dialog" class="relay-modal" aria-labelledby="settings-dialog-title">
+    <form id="settings-form" method="dialog" novalidate>
+        <div class="modal-heading"><div><p class="section-kicker">ROOM SETTINGS</p><h2 id="settings-dialog-title">Room settings</h2></div><button id="close-settings-dialog" class="bare-icon" type="button" aria-label="Close">×</button></div>
+        <p id="settings-permission-note" class="field-help"></p>
+        <section id="room-settings-fields">
+            <label for="settings-room-name">Room name</label>
+            <input id="settings-room-name" type="text" maxlength="80">
+            <label for="settings-room-access">Visibility</label>
+            <select id="settings-room-access"><option value="public">Public</option><option value="private">Private</option></select>
+            <div id="settings-password-wrap"><label for="settings-room-password">New password <span class="field-optional">(leave blank to keep current)</span></label><input id="settings-room-password" type="password" minlength="8" maxlength="128"></div>
+            <label class="switch-row"><input id="settings-room-colors" type="checkbox"><span>Allow member message colors</span></label>
+            <label class="switch-row"><input id="settings-room-assistant" type="checkbox"><span>Enable Relay Guide</span></label>
+            <label class="switch-row"><input id="settings-room-ai-user" type="checkbox"><span>Allow AI users in this room</span></label>
+            <label class="switch-row"><input id="settings-typing-preview" type="checkbox"><span>Enable live typing previews</span></label>
+            <p class="field-help">Typing previews are off by default, are never stored, and share only a short unsent excerpt with current room members.</p>
         </section>
-
-        <section class="settings-subsection" aria-labelledby="settings-members-heading">
-            <div class="subsection-heading">
-                <div>
-                    <p class="eyebrow">PEOPLE & ROLES</p>
-                    <h3 id="settings-members-heading">Room members</h3>
-                </div>
-            </div>
-            <div id="room-settings-member-list" class="member-list settings-members"></div>
+        <section id="ai-user-management" class="ai-user-management" hidden>
+            <p class="section-kicker">AI USERS</p>
+            <p class="field-help">Add, pause, or remove room AI users without removing their previous messages from history.</p>
+            <div id="ai-user-list" class="ai-user-list"></div>
+            <div class="ai-user-create"><input id="ai-user-display-name" type="text" maxlength="40" placeholder="AI user name"><input id="ai-user-handle" type="text" maxlength="24" placeholder="Handle (optional)"><button id="add-ai-user" class="small-button primary" type="button">Add AI user</button></div>
         </section>
-
-        <section id="moderation-controls" class="settings-subsection" hidden>
-            <div class="subsection-heading">
-                <div>
-                    <p class="eyebrow">MODERATION</p>
-                    <h3>Ban management & activity</h3>
-                </div>
-            </div>
-            <p class="form-help">Hosts and moderators can review active bans, lift a ban, and see recent room moderation activity.</p>
-            <button id="open-moderation-btn" class="outline-button" type="button">Open moderation controls</button>
+        <section id="room-safety-management" class="ai-user-management" hidden>
+            <p class="section-kicker">ROOM SAFETY</p>
+            <p class="field-help">Active bans are listed here. Hosts and moderators can restore a member when it is appropriate.</p>
+            <div id="room-ban-list" class="ai-user-list"></div>
         </section>
-
-        <details id="room-danger-zone" class="danger-zone">
-            <summary>Host controls</summary>
-            <p>Deleting removes this room from everyone immediately. Chat history remains archived for retention and safety.</p>
-            <button id="delete-room-btn" class="danger-button" type="button">Delete room</button>
-        </details>
-
-        <p id="room-form-error" class="form-error" role="alert"></p>
-        <div class="dialog-actions">
-            <button id="cancel-room-btn" class="button secondary" type="button">Close</button>
-            <button id="save-room-btn" class="button primary" type="submit">Create room</button>
-        </div>
+        <section id="host-delete-room-panel" class="platform-close-room-panel" hidden>
+            <p class="section-kicker">HOST ACTION</p>
+            <p class="field-help">Delete this room for everyone. The conversation history is retained for safety and review.</p>
+            <button id="delete-room" class="button danger" type="button">Delete this room</button>
+        </section>
+        <section id="platform-close-room-panel" class="platform-close-room-panel" hidden>
+            <p class="section-kicker">PLATFORM ACTION</p>
+            <p class="field-help">As a site owner or admin, you can close this room for everyone. Its history remains retained for safety and review.</p>
+            <label for="platform-close-reason">Closure reason <span class="field-optional">(optional)</span></label>
+            <textarea id="platform-close-reason" maxlength="240" rows="3" placeholder="Optional reason recorded in the platform audit"></textarea>
+            <button id="platform-close-room" class="button danger" type="button">Close this room for everyone</button>
+        </section>
+        <p id="settings-dialog-error" class="form-error" role="alert"></p>
+        <div class="modal-actions"><button id="cancel-settings-dialog" class="button secondary" type="button">Close</button><button id="save-settings-dialog" class="button primary" type="submit">Save room</button></div>
     </form>
 </dialog>
 
-<dialog id="ban-member-dialog" aria-labelledby="ban-member-dialog-title">
-    <form id="ban-member-form" method="dialog">
-        <div class="dialog-heading">
-            <div>
-                <p class="eyebrow">MODERATION</p>
-                <h2 id="ban-member-dialog-title">Ban member</h2>
-            </div>
-            <button id="close-ban-member-dialog-btn" class="icon-button" type="button" aria-label="Close ban dialog">×</button>
-        </div>
-        <p id="ban-member-summary" class="account-summary">Choose a reason and duration.</p>
-        <label for="ban-member-reason">Reason <span class="muted">(optional)</span></label>
-        <textarea id="ban-member-reason" rows="3" maxlength="240" placeholder="Optional context for other moderators"></textarea>
-        <label for="ban-member-duration">Duration</label>
-        <select id="ban-member-duration">
-            <option value="permanent">Permanent</option>
-            <option value="1h">1 hour</option>
-            <option value="24h">24 hours</option>
-            <option value="7d">7 days</option>
-            <option value="30d">30 days</option>
-        </select>
-        <p id="ban-member-form-error" class="form-error" role="alert"></p>
-        <div class="dialog-actions">
-            <button id="cancel-ban-member-btn" class="button secondary" type="button">Cancel</button>
-            <button id="confirm-ban-member-btn" class="danger-button" type="submit">Ban member</button>
-        </div>
-    </form>
-</dialog>
+<dialog id="metrics-dialog" class="relay-modal" aria-labelledby="metrics-dialog-title"><form method="dialog"><div class="modal-heading"><div><p class="section-kicker">ADMIN</p><h2 id="metrics-dialog-title">Platform metrics</h2></div><button id="close-metrics-dialog" class="bare-icon" type="button" aria-label="Close">×</button></div><p class="field-help">Only designated Relay administrators can view these non-message operational metrics.</p><div id="metrics-grid" class="metrics-grid"></div><div class="modal-actions"><button id="cancel-metrics-dialog" class="button secondary" type="button">Close</button></div></form></dialog>
 
-<dialog id="moderation-dialog" aria-labelledby="moderation-dialog-title">
-    <form method="dialog">
-        <div class="dialog-heading">
-            <div>
-                <p class="eyebrow">MODERATION</p>
-                <h2 id="moderation-dialog-title">Room controls</h2>
-            </div>
-            <button id="close-moderation-dialog-btn" class="icon-button" type="button" aria-label="Close moderation controls">×</button>
-        </div>
-        <p id="moderation-dialog-note" class="form-help" role="status">Loading moderator-only room details…</p>
-        <section class="moderation-section" aria-labelledby="active-bans-heading">
-            <div class="subsection-heading">
-                <div>
-                    <p class="eyebrow">ACTIVE BANS</p>
-                    <h3 id="active-bans-heading">Access restrictions</h3>
-                </div>
-                <button id="refresh-moderation-btn" class="icon-button subtle" type="button" aria-label="Refresh moderation details">↻</button>
-            </div>
-            <div id="room-ban-list" class="moderation-list"></div>
-        </section>
-        <section class="moderation-section" aria-labelledby="moderation-activity-heading">
-            <div class="subsection-heading">
-                <div>
-                    <p class="eyebrow">RECENT ACTIVITY</p>
-                    <h3 id="moderation-activity-heading">Moderation log</h3>
-                </div>
-            </div>
-            <div id="room-moderation-event-list" class="moderation-list"></div>
-        </section>
-        <div class="dialog-actions">
-            <button id="cancel-moderation-btn" class="button secondary" type="button">Close</button>
-        </div>
-    </form>
-</dialog>
-
-<dialog id="join-room-dialog" aria-labelledby="join-room-dialog-title">
-    <form id="join-room-form" method="dialog">
-        <div class="dialog-heading">
-            <div>
-                <p class="eyebrow">JOIN A ROOM</p>
-                <h2 id="join-room-dialog-title">Join a chat room</h2>
-            </div>
-            <button id="close-join-room-dialog-btn" class="icon-button" type="button" aria-label="Close join dialog">×</button>
-        </div>
-        <label for="join-room-name">Room name</label>
-        <input id="join-room-name" type="text" maxlength="80" required autocomplete="off"
-               autocapitalize="none" spellcheck="false" enterkeyhint="go"
-               placeholder="Enter the exact shared room name">
-        <p class="form-help">Public rooms can be joined by name. Private rooms also require their password.</p>
-        <label for="join-room-password">Private room password <span class="muted">(if required)</span></label>
-        <input id="join-room-password" type="password" maxlength="128" autocomplete="current-password">
-        <p class="form-help">The server returns the same result for an unavailable room and an incorrect private password.</p>
-        <p id="join-room-form-error" class="form-error" role="alert"></p>
-        <div class="dialog-actions">
-            <button id="cancel-join-room-btn" class="button secondary" type="button">Cancel</button>
-            <button id="join-room-submit-btn" class="button primary" type="submit">Join room</button>
-        </div>
-    </form>
-</dialog>
-
-<dialog id="browse-rooms-dialog" aria-labelledby="browse-rooms-dialog-title">
-    <form id="browse-rooms-form" method="dialog">
-        <div class="dialog-heading">
-            <div>
-                <p class="eyebrow">DISCOVER</p>
-                <h2 id="browse-rooms-dialog-title">Public rooms</h2>
-            </div>
-            <button id="close-browse-rooms-dialog-btn" class="icon-button" type="button" aria-label="Close public rooms">×</button>
-        </div>
-        <label class="sr-only" for="browse-query">Search public rooms</label>
-        <input id="browse-query" type="search" maxlength="80" autocomplete="off" placeholder="Search room names">
-        <p id="browse-results-status" class="form-help" role="status">Loading public rooms…</p>
-        <div id="browse-results" class="browse-results" role="list"></div>
-        <div class="dialog-actions">
-            <button id="cancel-browse-rooms-btn" class="button secondary" type="button">Close</button>
-        </div>
-    </form>
-</dialog>
-
-<dialog id="account-dialog" aria-labelledby="account-dialog-title">
-    <form id="account-form" method="dialog">
-        <div class="dialog-heading">
-            <div>
-                <p class="eyebrow">ACCOUNT</p>
-                <h2 id="account-dialog-title">Your account</h2>
-            </div>
-            <button id="close-account-dialog-btn" class="icon-button" type="button" aria-label="Close account options">×</button>
-        </div>
-        <div id="account-summary" class="account-summary"></div>
-
-        <section id="guest-upgrade-panel" class="account-panel">
-            <h3>Create an account</h3>
-            <p>Confirming an email upgrades this same identity. Your Unique ID, chats, and eligible room roles stay attached.</p>
-            <label for="upgrade-email">Email address</label>
-            <input id="upgrade-email" type="email" autocomplete="email" placeholder="you@example.com">
-            <button id="upgrade-email-btn" class="button primary wide" type="button">Send confirmation email</button>
-            <button id="link-google-btn" class="google-button" type="button">Link Google to this guest</button>
-            <p class="form-help">First confirm the email link, then return here to set a password. Google linking preserves this guest identity too.</p>
-        </section>
-
-        <section id="set-password-panel" class="account-panel" hidden>
-            <h3>Set or reset your password</h3>
-            <p>Use this after your email confirmation or recovery link returns you to Relay.</p>
-            <label for="new-account-password">New password</label>
-            <input id="new-account-password" type="password" minlength="8" autocomplete="new-password">
-            <label for="confirm-account-password">Confirm new password</label>
-            <input id="confirm-account-password" type="password" minlength="8" autocomplete="new-password">
-            <button id="set-password-btn" class="button primary wide" type="button">Save password</button>
-        </section>
-
-        <section id="sign-in-panel" class="account-panel">
-            <h3>Sign into an existing account</h3>
-            <p class="warning-copy">This switches browser identities. It does not merge this guest’s rooms or history into the other account.</p>
-            <label for="sign-in-email">Email address</label>
-            <input id="sign-in-email" type="email" autocomplete="email">
-            <label for="sign-in-password">Password</label>
-            <input id="sign-in-password" type="password" autocomplete="current-password">
-            <button id="sign-in-btn" class="button secondary wide" type="button">Sign in</button>
-            <button id="sign-in-google-btn" class="google-button" type="button">Sign in with Google</button>
-            <button id="show-password-recovery-btn" class="button secondary wide" type="button">Forgot password?</button>
-        </section>
-
-        <section id="password-recovery-panel" class="account-panel" hidden>
-            <h3>Reset your password</h3>
-            <p>Enter the email address for your Relay account. If an account exists, we’ll send a recovery link.</p>
-            <label for="password-recovery-email">Email address</label>
-            <input id="password-recovery-email" type="email" autocomplete="email" placeholder="you@example.com">
-            <button id="send-password-recovery-btn" class="button primary wide" type="button">Send recovery link</button>
-            <button id="hide-password-recovery-btn" class="button secondary wide" type="button">Back to sign in</button>
-        </section>
-
-        <section id="signed-in-panel" class="account-panel" hidden>
-            <h3>Signed-in account</h3>
-            <p>You can use friends, create rooms, and hold host or moderator roles. Signing out does not delete your account.</p>
-            <button id="sign-out-btn" class="button secondary wide" type="button">Sign out</button>
-        </section>
-
-        <section id="signed-out-panel" class="account-panel" hidden>
-            <h3>Continue without an account</h3>
-            <p>A new temporary identity will be created in this browser.</p>
-            <button id="continue-guest-btn" class="button primary wide" type="button">Continue as guest</button>
-        </section>
-
-        <p id="account-form-error" class="form-error" role="alert"></p>
-        <div class="dialog-actions">
-            <button id="cancel-account-btn" class="button secondary" type="button">Close</button>
-        </div>
-    </form>
-</dialog>
-
-<dialog id="user-profile-dialog" aria-labelledby="user-profile-dialog-title">
-    <form id="user-profile-form" method="dialog">
-        <div class="dialog-heading">
-            <div>
-                <p class="eyebrow">PROFILE</p>
-                <h2 id="user-profile-dialog-title">Identity details</h2>
-            </div>
-            <button id="close-user-profile-dialog-btn" class="icon-button" type="button" aria-label="Close profile">×</button>
-        </div>
-        <section class="user-profile-card" aria-live="polite">
-            <div class="user-profile-heading">
-                <div id="user-profile-avatar" class="avatar large" aria-hidden="true">?</div>
-                <div>
-                    <h3 id="user-profile-name">Loading profile…</h3>
-                    <button id="user-profile-unique-id" class="identity-value copyable" type="button" title="Copy unique ID">—</button>
-                </div>
-            </div>
-            <dl class="user-profile-details">
-                <div><dt>Account type</dt><dd id="user-profile-account-kind">—</dd></div>
-                <div><dt>Identity created</dt><dd id="user-profile-created">—</dd></div>
-                <div><dt>Account sign-in</dt><dd id="user-profile-registered">—</dd></div>
-            </dl>
-            <section id="user-profile-aliases-section" class="user-profile-aliases" hidden>
-                <p class="eyebrow">ALSO KNOWN AS</p>
-                <ul id="user-profile-aliases"></ul>
-            </section>
-            <p id="user-profile-note" class="form-help">Loading profile…</p>
-            <button id="user-profile-friend-action-btn" class="button secondary wide" type="button" hidden></button>
-        </section>
-        <p id="user-profile-form-error" class="form-error" role="alert"></p>
-        <div class="dialog-actions">
-            <button id="cancel-user-profile-btn" class="button secondary" type="button">Close</button>
-        </div>
-    </form>
-</dialog>
-
-<dialog id="friends-dialog" aria-labelledby="friends-dialog-title">
-    <form id="friends-form" method="dialog">
-        <div class="dialog-heading">
-            <div>
-                <p class="eyebrow">FRIENDS</p>
-                <h2 id="friends-dialog-title">Your people</h2>
-            </div>
-            <button id="close-friends-dialog-btn" class="icon-button" type="button" aria-label="Close friends">×</button>
-        </div>
-        <div id="friends-guest-note" class="permission-note" hidden>Guests can join and chat, but only signed-in accounts can use friends.</div>
-        <div id="friend-add-controls" class="inline-add">
-            <label class="sr-only" for="friend-unique-id">Friend Unique ID</label>
-            <input id="friend-unique-id" type="text" maxlength="14" placeholder="U-ABCDEF123456">
-            <button id="request-friend-btn" class="compact-button" type="button">Add friend</button>
-        </div>
-        <div id="friends-list" class="friend-list"></div>
-        <p id="friends-form-error" class="form-error" role="alert"></p>
-        <div class="dialog-actions">
-            <button id="cancel-friends-btn" class="button secondary" type="button">Close</button>
-        </div>
-    </form>
-</dialog>
-
-<dialog id="metrics-dialog" aria-labelledby="metrics-dialog-title">
-    <form method="dialog">
-        <div class="dialog-heading">
-            <div>
-                <p class="eyebrow">PLATFORM HEALTH</p>
-                <h2 id="metrics-dialog-title">Metrics</h2>
-            </div>
-            <button id="close-metrics-dialog-btn" class="icon-button" type="button" aria-label="Close metrics">×</button>
-        </div>
-        <p id="metrics-note" class="form-help">Metrics are available only to a designated site administrator.</p>
-        <div id="metrics-grid" class="metrics-grid"></div>
-        <div class="dialog-actions">
-            <button id="cancel-metrics-btn" class="button secondary" type="button">Close</button>
-        </div>
-    </form>
-</dialog>
-
-<script src="offline_core.js"></script>
-<script>
-    // Emscripten emits the factory as a top-level variable. Keep an explicit
-    // browser-global reference so the app works in strict and embedded hosts.
-    window.createChat = typeof createChat === 'function' ? createChat : null;
-</script>
-<script src="storage.js"></script>
+<script src="relay_core.js"></script>
+<script>window.createChat = typeof createChat === 'function' ? createChat : null;</script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.95.0/dist/umd/supabase.js"></script>
 <script src="cloud-config.js"></script>
 <script src="cloud.js"></script>
-<script src="app.js"></script>
+<script src="session-store.js"></script>
+<script src="relay-app.js"></script>
 </body>
 </html>
