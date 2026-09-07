@@ -5,6 +5,10 @@
         mint: '#51d9b5', coral: '#ff987b', slate: '#aeb7ca', indigo: '#8588ff'
     };
     const REACTION_OPTIONS = ['👍', '❤️', '😂', '🎉', '👀'];
+    // The API returns a bounded 200-message page. Advance one page at a time so
+    // joining a room never turns into one unbounded request loop or a burst of
+    // concurrent history requests.
+    const HISTORY_AUTOLOAD_DELAY_MS = 160;
 
     const byId = (id) => document.getElementById(id);
     const dom = {
@@ -155,6 +159,9 @@
         state.profile = null;
         state.rooms = [];
         state.messagesByRoom.clear();
+        for (const history of state.cursorsByRoom.values()) {
+            if (history?.autoTimer) window.clearTimeout(history.autoTimer);
+        }
         state.cursorsByRoom.clear();
         state.activeRoomId = null;
         state.friends = [];
@@ -751,7 +758,16 @@
         const chat = element('section', { className: 'chat-view' });
         const scroll = element('div', { className: 'message-scroll', dataset: { roomId: room.id } });
         const cursor = state.cursorsByRoom.get(room.id);
-        if (cursor?.next) scroll.append(button('Show earlier messages', 'message-load', () => void loadEarlierMessages(room)));
+        if (cursor?.next) {
+            const loading = Boolean(cursor.loading || cursor.autoTimer);
+            scroll.append(button(
+                cursor.halted ? 'History paused — reopen room to retry'
+                    : loading ? 'Loading earlier messages…' : 'Show earlier messages',
+                'message-load',
+                () => void loadEarlierMessages(room),
+                { disabled: loading || Boolean(cursor.halted) }
+            ));
+        }
         const messages = messagesFor(room.id);
         if (!messages.length) {
             const welcome = element('div', { className: 'message-welcome' });
@@ -1270,7 +1286,11 @@
     async function selectRoute(route) {
         if (route !== 'room') {
             const room = activeRoom();
-            if (room) stopTyping(room);
+            if (room) {
+                stopTyping(room);
+                cancelRoomHistoryLoad(room.id);
+                state.roomLoadToken += 1;
+            }
             await state.cloud?.unsubscribe().catch(() => {});
         }
         state.route = route;
@@ -1286,7 +1306,10 @@
         const room = state.rooms.find((candidate) => candidate.id === roomId);
         if (!room) return;
         const previous = activeRoom();
-        if (previous && previous.id !== room.id) stopTyping(previous);
+        if (previous && previous.id !== room.id) {
+            stopTyping(previous);
+            cancelRoomHistoryLoad(previous.id);
+        }
         state.route = 'room';
         state.activeRoomId = room.id;
         closePeople(false);
@@ -1295,8 +1318,109 @@
         await loadRoom(room);
     }
 
+    function roomHistoryCursorKey(cursor) {
+        if (!cursor || typeof cursor.created_at !== 'string' || typeof cursor.id !== 'string') return '';
+        return cursor.created_at + '\u0000' + cursor.id;
+    }
+
+    function createRoomHistoryState(next, token) {
+        return {
+            next: next ?? null,
+            token,
+            loading: false,
+            autoTimer: null,
+            cancelled: false,
+            halted: false,
+            seenCursors: new Set(),
+            loadedMessages: 0
+        };
+    }
+
+    function isCurrentRoomHistoryLoad(room, token, history) {
+        return state.route === 'room'
+            && state.activeRoomId === room.id
+            && state.roomLoadToken === token
+            && state.cursorsByRoom.get(room.id) === history
+            && !history.cancelled;
+    }
+
+    function cancelRoomHistoryLoad(roomId) {
+        const history = state.cursorsByRoom.get(roomId);
+        if (!history) return;
+        history.cancelled = true;
+        if (history.autoTimer) window.clearTimeout(history.autoTimer);
+        history.autoTimer = null;
+    }
+
+    function queueRoomHistoryLoad(room, token, delay = HISTORY_AUTOLOAD_DELAY_MS) {
+        const history = state.cursorsByRoom.get(room.id);
+        if (!history?.next || history.loading || history.autoTimer || history.halted
+            || document.hidden || !isCurrentRoomHistoryLoad(room, token, history)) return;
+        history.autoTimer = window.setTimeout(() => {
+            history.autoTimer = null;
+            void loadNextHistoryPage(room, token, true);
+        }, delay);
+    }
+
+    async function loadNextHistoryPage(room, token, automatic = false) {
+        const history = state.cursorsByRoom.get(room.id);
+        if (!history?.next || history.loading || history.halted
+            || !isCurrentRoomHistoryLoad(room, token, history)) return;
+        if (automatic && document.hidden) return;
+
+        if (history.autoTimer) window.clearTimeout(history.autoTimer);
+        history.autoTimer = null;
+        history.loading = true;
+        const before = history.next;
+        const cursorKey = roomHistoryCursorKey(before);
+        const viewport = captureRoomViewport(room.id);
+        let pageLoaded = false;
+        try {
+            if (!cursorKey || history.seenCursors.has(cursorKey)) {
+                history.halted = true;
+                throw new Error('Room history cursor repeated before all messages could load. Reopen the room to retry.');
+            }
+            history.seenCursors.add(cursorKey);
+            const result = await state.cloud.listMessages(room.remoteId, before);
+            if (!isCurrentRoomHistoryLoad(room, token, history)) return;
+
+            const next = result?.next_cursor ?? null;
+            const nextKey = roomHistoryCursorKey(next);
+            if (nextKey && history.seenCursors.has(nextKey)) {
+                history.halted = true;
+                throw new Error('Room history cursor repeated before all messages could load. Reopen the room to retry.');
+            }
+
+            const page = Array.isArray(result?.messages) ? result.messages : [];
+            mergeMessages(room.id, page, true);
+            history.loadedMessages += page.length;
+            history.next = next;
+            pageLoaded = true;
+
+            renderView({ room: {
+                viewport,
+                scrollBehavior: 'prepend',
+                focusComposer: Boolean(viewport?.inputFocused)
+            } });
+            if (!history.next) setStatus('');
+            else if (automatic) setStatus('Loading earlier messages… ' + history.loadedMessages + ' loaded');
+        } catch (error) {
+            if (!history.halted) history.seenCursors.delete(cursorKey);
+            if (isCurrentRoomHistoryLoad(room, token, history)) {
+                setStatus('Earlier messages could not be loaded. ' + errorMessage(error), true);
+                if (!pageLoaded) renderView({ room: { viewport, scrollBehavior: 'preserve', focusComposer: Boolean(viewport?.inputFocused) } });
+            }
+        } finally {
+            history.loading = false;
+            if (history.next && !history.halted && isCurrentRoomHistoryLoad(room, token, history)) {
+                queueRoomHistoryLoad(room, token);
+            }
+        }
+    }
+
     async function loadRoom(room) {
         const token = ++state.roomLoadToken;
+        cancelRoomHistoryLoad(room.id);
         setStatus('Loading room history…');
         try {
             await state.cloud.subscribeToRoom(room.remoteId, (event) => {
@@ -1331,26 +1455,19 @@
                         .map((member) => [member.unique_id, member])
                 ));
             }
-            let page = result;
-            let loaded = 0;
-            const seenCursors = new Set();
-            do {
-                const pageMessages = page.messages ?? [];
-                mergeMessages(room.id, pageMessages);
-                loaded += pageMessages.length;
-                const next = page.next_cursor ?? null;
-                state.cursorsByRoom.set(room.id, { next });
-                if (!next) break;
-                const cursorKey = JSON.stringify(next);
-                if (seenCursors.has(cursorKey)) throw new Error('Room history cursor repeated before all messages could load.');
-                seenCursors.add(cursorKey);
-                setStatus('Loading room history… ' + loaded + ' messages');
-                page = await state.cloud.listMessages(room.remoteId, next);
-                if (token !== state.roomLoadToken || state.activeRoomId !== room.id) return;
-            } while (true);
+            const initialPage = Array.isArray(result?.messages) ? result.messages : [];
+            mergeMessages(room.id, initialPage);
+            const history = createRoomHistoryState(result?.next_cursor ?? null, token);
+            history.loadedMessages = initialPage.length;
+            state.cursorsByRoom.set(room.id, history);
             renderAll({ room: { scrollBehavior: 'bottom' } });
             scheduleRoomRead(room, 0);
-            setStatus('');
+            if (history.next) {
+                setStatus('Loading earlier messages… ' + initialPage.length + ' loaded');
+                queueRoomHistoryLoad(room, token);
+            } else {
+                setStatus('');
+            }
         } catch (error) {
             if (token !== state.roomLoadToken) return;
             setStatus('Room history could not be loaded. ' + errorMessage(error), true);
@@ -1359,19 +1476,12 @@
     }
 
     async function loadEarlierMessages(room) {
-        const cursor = state.cursorsByRoom.get(room.id)?.next;
-        if (!cursor) return;
-        try {
-            setStatus('Loading earlier messages…');
-            const viewport = captureRoomViewport(room.id);
-            const result = await state.cloud.listMessages(room.remoteId, cursor);
-            mergeMessages(room.id, result.messages ?? [], true);
-            state.cursorsByRoom.set(room.id, { next: result.next_cursor ?? null });
-            renderView({ room: { viewport, scrollBehavior: 'prepend', focusComposer: Boolean(viewport?.inputFocused) } });
-            setStatus('');
-        } catch (error) {
-            setStatus('Earlier messages could not be loaded. ' + errorMessage(error), true);
-        }
+        const history = state.cursorsByRoom.get(room.id);
+        if (!history?.next || history.loading || history.halted) return;
+        if (history.autoTimer) window.clearTimeout(history.autoTimer);
+        history.autoTimer = null;
+        setStatus('Loading earlier messages…');
+        await loadNextHistoryPage(room, history.token, false);
     }
 
     async function loadFriends(quiet = false) {
@@ -1943,7 +2053,9 @@
         try {
             await state.cloud.deleteRoom(room.remoteId);
             stopTyping(room);
+            cancelRoomHistoryLoad(room.id);
             state.rooms = state.rooms.filter((candidate) => candidate.id !== room.id);
+            state.cursorsByRoom.delete(room.id);
             await state.store.removeRoom(room.id);
             dom.settingsDialog.close();
             state.activeRoomId = null;
@@ -1959,6 +2071,7 @@
         try {
             await state.cloud.leaveRoom(room.remoteId);
             stopTyping(room);
+            cancelRoomHistoryLoad(room.id);
             state.rooms = state.rooms.filter((candidate) => candidate.id !== room.id);
             state.messagesByRoom.delete(room.id);
             state.cursorsByRoom.delete(room.id);
@@ -1977,7 +2090,9 @@
         if (!window.confirm('Close ' + room.name + ' for every member? The chat history will be retained.')) return;
         try {
             await state.cloud.closeRoomAsPlatformAdmin({ roomId: room.remoteId, reason: normalizeText(dom.platformCloseReason.value) || null });
+            cancelRoomHistoryLoad(room.id);
             state.rooms = state.rooms.filter((candidate) => candidate.id !== room.id);
+            state.cursorsByRoom.delete(room.id);
             await state.store.removeRoom(room.id);
             dom.settingsDialog.close();
             state.activeRoomId = null;
@@ -2346,7 +2461,22 @@
                 if (state.route === 'inbox') renderAll(); else renderSidebar();
             });
         });
-        window.addEventListener('online', () => { if (state.cloud) void state.cloud.initialize(); });
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) return;
+            const room = activeRoom();
+            const history = room ? state.cursorsByRoom.get(room.id) : null;
+            if (room && history?.next && !history.loading && !history.halted) {
+                queueRoomHistoryLoad(room, history.token, 0);
+            }
+        });
+        window.addEventListener('online', () => {
+            if (state.cloud) void state.cloud.initialize();
+            const room = activeRoom();
+            const history = room ? state.cursorsByRoom.get(room.id) : null;
+            if (room && history?.next && !history.loading && !history.halted) {
+                queueRoomHistoryLoad(room, history.token, 0);
+            }
+        });
         window.addEventListener('offline', () => setStatus('You are offline. Messages cannot be sent until Relay reconnects.', true));
     }
 
