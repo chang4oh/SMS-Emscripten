@@ -38,6 +38,7 @@ const ROOM_FIELDS = [
 const MESSAGE_FIELDS = [
   'id',
   'room_id',
+  'channel_id',
   'sender_id',
   'client_message_id',
   'body',
@@ -48,6 +49,21 @@ const MESSAGE_FIELDS = [
   'created_at',
   'edited_at',
   'deleted_at',
+].join(', ');
+
+// Channels are deliberately fetched only through this service-role API. The
+// browser never receives a raw room_channels row (or its creator identity).
+const CHANNEL_FIELDS = [
+  'id',
+  'room_id',
+  'name',
+  'channel_type',
+  'position',
+  'is_default',
+  'is_hidden',
+  'created_at',
+  'updated_at',
+  'archived_at',
 ].join(', ');
 
 const AI_USER_FIELDS = [
@@ -147,6 +163,14 @@ function normalizedText(value: unknown, field: string, maxLength: number) {
 function optionalText(value: unknown, maxLength: number) {
   if (value === undefined || value === null || value === '') return null;
   return normalizedText(value, 'Value', maxLength);
+}
+
+function optionalChannelPosition(value: unknown) {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 10000) {
+    throw new RequestError(400, 'Channel position is invalid.');
+  }
+  return value;
 }
 
 function requiredUuid(value: unknown, field: string) {
@@ -303,6 +327,7 @@ function roomCapabilities(member: Row, _user: User) {
   return {
     can_edit_room: manager,
     can_manage_ai: manager,
+    can_manage_channels: manager,
     can_moderate: manager,
     can_manage_roles: isHost,
     can_transfer_host: isHost,
@@ -312,7 +337,32 @@ function roomCapabilities(member: Row, _user: User) {
   };
 }
 
-function publicRoom(room: Row, member?: Row, user?: User, directPeer?: Row | null) {
+// Keep direct-message plumbing opaque. The browser needs the channel ID to
+// load its one timeline, but a direct conversation never exposes a channel
+// name or a community-style channel list.
+function publicChannel(channel: Row, room: Row) {
+  const result: Row = {
+    id: channel.id,
+    is_default: Boolean(channel.is_default),
+  };
+  if (room.room_kind !== 'direct') {
+    result.name = channel.name;
+    result.channel_type = 'text';
+    result.position = Math.max(0, Number(channel.position) || 0);
+    result.archived = Boolean(channel.archived_at);
+    result.created_at = channel.created_at;
+    result.updated_at = channel.updated_at;
+  }
+  return result;
+}
+
+function publicRoom(
+  room: Row,
+  member?: Row,
+  user?: User,
+  directPeer?: Row | null,
+  channels: Row[] = [],
+) {
   const result: Row = {
     id: room.id,
     name: room.name,
@@ -325,6 +375,7 @@ function publicRoom(room: Row, member?: Row, user?: User, directPeer?: Row | nul
     settings_revision: room.settings_revision,
     created_at: room.created_at,
     updated_at: room.updated_at,
+    channels: channels.map((channel) => publicChannel(channel, room)),
   };
 
   if (member && user) {
@@ -341,6 +392,7 @@ function publicMessage(message: Row, senderProfile: Row | null, reactionSummary:
   return {
     id: message.id,
     room_id: message.room_id,
+    channel_id: message.channel_id,
     client_message_id: message.client_message_id,
     sender_unique_id: senderProfile?.unique_id ?? null,
     body: message.body,
@@ -417,9 +469,9 @@ async function profileForUniqueId(uniqueId: string) {
   return data as Row | null;
 }
 
-// The raw table is readable only by the service role. Convert it to a compact
-// message-local summary before it leaves this function; no reaction actor
-// identifier is returned to the caller.
+// The channel-safe aggregate projection is readable only by the service role
+// here. Convert it to a compact message-local summary before it leaves this
+// function; no reaction actor identifier is returned to the caller.
 async function reactionSummaryForMessages(userId: string, messageIds: string[]) {
   const ids = Array.from(new Set(messageIds.filter((id) => UUID_PATTERN.test(id))));
   const summaries = new Map<string, Row[]>();
@@ -427,7 +479,7 @@ async function reactionSummaryForMessages(userId: string, messageIds: string[]) 
 
   const [eventsResult, ownReactionsResult] = await Promise.all([
     admin
-      .from('message_reaction_events')
+      .from('channel_message_reaction_events')
       .select('message_id, emoji, reaction_count, updated_at')
       .in('message_id', ids)
       .gt('reaction_count', 0),
@@ -608,6 +660,75 @@ async function directPeersForRooms(rooms: Row[], userId: string) {
   return new Map(Array.from(peerIdByRoom, ([roomId, peerId]) => [roomId, peerById.get(peerId) ?? {}]));
 }
 
+async function channelsForRooms(rooms: Row[], includeArchived = false) {
+  const roomIds = rooms.map((room) => room.id).filter((id): id is string => typeof id === 'string');
+  const channelsByRoom = new Map<string, Row[]>();
+  if (!roomIds.length) return channelsByRoom;
+
+  let query = admin
+    .from('room_channels')
+    .select(CHANNEL_FIELDS)
+    .in('room_id', roomIds)
+    .order('position', { ascending: true })
+    .order('created_at', { ascending: true })
+    .order('id', { ascending: true });
+  if (!includeArchived) query = query.is('archived_at', null);
+  const { data, error } = await query;
+  if (error) throw new RequestError(500, 'Could not load room channels.');
+
+  for (const channel of data ?? []) {
+    const roomChannels = channelsByRoom.get(channel.room_id) ?? [];
+    roomChannels.push(channel as Row);
+    channelsByRoom.set(channel.room_id, roomChannels);
+  }
+  return channelsByRoom;
+}
+
+async function publicRoomWithChannels(
+  room: Row,
+  member?: Row,
+  user?: User,
+  directPeer?: Row | null,
+) {
+  const channelsByRoom = await channelsForRooms([room]);
+  return publicRoom(room, member, user, directPeer, channelsByRoom.get(room.id) ?? []);
+}
+
+// A channel always belongs to the already-authorized room. The default
+// fallback preserves old browser/API requests during the rollout, while an
+// explicit channel is checked server-side instead of trusting the browser.
+async function channelForRoom(room: Row, requestedChannelId: unknown, allowArchived = false) {
+  const channelId = requestedChannelId === undefined || requestedChannelId === null || requestedChannelId === ''
+    ? null
+    : requiredUuid(requestedChannelId, 'Channel');
+  let query = admin
+    .from('room_channels')
+    .select(CHANNEL_FIELDS)
+    .eq('room_id', room.id);
+
+  if (!allowArchived) query = query.is('archived_at', null);
+
+  if (channelId) {
+    query = query.eq('id', channelId);
+  } else {
+    query = query.eq('is_default', true);
+  }
+  if (room.room_kind === 'direct') {
+    query = query.eq('is_default', true).eq('is_hidden', true);
+  }
+
+  const { data, error } = await query.maybeSingle();
+  if (error) throw new RequestError(500, 'Could not load that channel.');
+  if (!data) throw new RequestError(404, 'That channel is no longer available.');
+  return data as Row;
+}
+
+function requireCommunityRoom(room: Row) {
+  if (room.room_kind === 'direct') {
+    throw new RequestError(400, 'Direct conversations do not use community channels.');
+  }
+}
+
 async function listRooms(user: User) {
   const profile = await profileFor(user.id);
   const [membershipResult, adminResult] = await Promise.all([
@@ -649,14 +770,23 @@ async function listRooms(user: User) {
   if (roomError) throw new RequestError(500, 'Could not load your rooms.');
   const membershipByRoom = new Map((memberships ?? []).map((member: Row) => [member.room_id, member]));
   const visibleRooms = rooms ?? [];
-  const directPeerByRoom = await directPeersForRooms(visibleRooms, user.id);
+  const [directPeerByRoom, channelsByRoom] = await Promise.all([
+    directPeersForRooms(visibleRooms, user.id),
+    channelsForRooms(visibleRooms),
+  ]);
 
   return {
     profile: publicProfile(profile, true),
     account_capabilities: capabilities,
     site_admin: isSiteAdmin,
     site_role: siteRole,
-    rooms: visibleRooms.map((room: Row) => publicRoom(room, membershipByRoom.get(room.id), user, directPeerByRoom.get(room.id))),
+    rooms: visibleRooms.map((room: Row) => publicRoom(
+      room,
+      membershipByRoom.get(room.id),
+      user,
+      directPeerByRoom.get(room.id),
+      channelsByRoom.get(room.id) ?? [],
+    )),
   };
 }
 
@@ -725,7 +855,7 @@ async function createRoom(user: User, payload: Payload) {
   if (existingError) throw new RequestError(500, 'Could not check the room request.');
   if (existing) {
     const membership = await activeMembership(existing.id, user.id);
-    return publicRoom(existing, membership, user);
+    return await publicRoomWithChannels(existing, membership, user);
   }
 
   // Check the durable request key before requiring the private-room secret.
@@ -787,7 +917,7 @@ async function createRoom(user: User, payload: Payload) {
 
   const member: Row = { role: 'owner' };
   await recordModeration(room.id, user.id, null, 'room_created');
-  return publicRoom(room, member, user);
+  return await publicRoomWithChannels(room, member, user);
 }
 
 async function updateRoom(user: User, payload: Payload) {
@@ -840,7 +970,7 @@ async function updateRoom(user: User, payload: Payload) {
   }
 
   await recordModeration(roomId, user.id, null, 'room_settings_updated');
-  return publicRoom(current, membership, user);
+  return await publicRoomWithChannels(current, membership, user);
 }
 
 async function joinRoom(user: User, payload: Payload) {
@@ -865,7 +995,7 @@ async function joinRoom(user: User, payload: Payload) {
     .eq('user_id', user.id)
     .maybeSingle();
   if (priorMembershipError) throw new RequestError(500, 'Could not join the room.');
-  if (priorMembership && !priorMembership.left_at) return publicRoom(room, priorMembership, user);
+  if (priorMembership && !priorMembership.left_at) return await publicRoomWithChannels(room, priorMembership, user);
 
   const access = externalAccessMode(room.access_mode);
   if (access !== 'public') {
@@ -892,7 +1022,7 @@ async function joinRoom(user: User, payload: Payload) {
   if (joinError || !role) throw new RequestError(500, 'Could not join the room.');
 
   const member: Row = { role };
-  return publicRoom(room, member, user);
+  return await publicRoomWithChannels(room, member, user);
 }
 
 async function createDirectConversation(user: User, payload: Payload) {
@@ -911,19 +1041,98 @@ async function createDirectConversation(user: User, payload: Payload) {
   if (error || !roomId) throw new RequestError(400, 'Become friends before starting a direct conversation.');
   const room = await availableRoomById(roomId);
   const membership = await activeMembership(roomId, user.id);
-  return { room: publicRoom(room, membership, user, target) };
+  return { room: await publicRoomWithChannels(room, membership, user, target) };
+}
+
+async function listChannels(user: User, payload: Payload) {
+  const roomId = requiredUuid(payload.roomId, 'Room');
+  await activeMembership(roomId, user.id);
+  await ensureNotBanned(roomId, user.id);
+  const room = await availableRoomById(roomId);
+  const includeArchived = optionalBoolean(payload.includeArchived, 'Archived channels') ?? false;
+  const channelsByRoom = await channelsForRooms([room], includeArchived);
+  return {
+    channels: (channelsByRoom.get(roomId) ?? []).map((channel) => publicChannel(channel, room)),
+  };
+}
+
+async function createChannel(user: User, payload: Payload) {
+  const roomId = requiredUuid(payload.roomId, 'Room');
+  await requireManager(roomId, user);
+  const room = await availableRoomById(roomId);
+  requireCommunityRoom(room);
+  if (payload.position !== undefined) {
+    throw new RequestError(400, 'New channels are added at the end. Reorder it after creating it.');
+  }
+  const name = normalizedText(payload.name, 'Channel name', 80);
+  const { data, error } = await admin.rpc('create_room_channel', {
+    p_room_id: roomId,
+    p_actor_id: user.id,
+    p_name: name,
+  });
+  if (error?.code === '23505') throw new RequestError(409, 'That channel name is already in use in this room.');
+  if (error || !data) throw new RequestError(400, 'Could not create that channel.');
+  const channel = (Array.isArray(data) ? data[0] : data) as Row;
+  return { channel: publicChannel(channel, room) };
+}
+
+async function updateChannel(user: User, payload: Payload) {
+  const roomId = requiredUuid(payload.roomId, 'Room');
+  const channelId = requiredUuid(payload.channelId, 'Channel');
+  await requireManager(roomId, user);
+  const room = await availableRoomById(roomId);
+  requireCommunityRoom(room);
+  const hasName = payload.name !== undefined;
+  const position = optionalChannelPosition(payload.position);
+  if (!hasName && position === undefined) {
+    throw new RequestError(400, 'Choose a channel name or position to change.');
+  }
+  const name = hasName ? normalizedText(payload.name, 'Channel name', 80) : null;
+  const { data, error } = await admin.rpc('update_room_channel', {
+    p_room_id: roomId,
+    p_channel_id: channelId,
+    p_actor_id: user.id,
+    p_name: name,
+    p_position: position ?? null,
+  });
+  if (error?.code === '23505') throw new RequestError(409, 'That channel name is already in use in this room.');
+  if (error || !data) throw new RequestError(400, 'Could not update that channel.');
+  const channel = (Array.isArray(data) ? data[0] : data) as Row;
+  return { channel: publicChannel(channel, room) };
+}
+
+async function archiveChannel(user: User, payload: Payload) {
+  const roomId = requiredUuid(payload.roomId, 'Room');
+  const channelId = requiredUuid(payload.channelId, 'Channel');
+  await requireManager(roomId, user);
+  const room = await availableRoomById(roomId);
+  requireCommunityRoom(room);
+  const channel = await channelForRoom(room, channelId);
+  if (channel.is_default) throw new RequestError(400, 'The default channel cannot be archived.');
+
+  const { data, error } = await admin.rpc('archive_room_channel', {
+    p_room_id: roomId,
+    p_channel_id: channelId,
+    p_actor_id: user.id,
+  });
+  if (error) throw new RequestError(400, 'Could not archive that channel.');
+  if (!data) throw new RequestError(404, 'That channel is no longer available.');
+  return { archived: true, channel: { ...publicChannel(channel, room), archived: true } };
 }
 
 async function listMessages(user: User, payload: Payload) {
   const roomId = requiredUuid(payload.roomId, 'Room');
   await activeMembership(roomId, user.id);
   await ensureNotBanned(roomId, user.id);
-  await availableRoomById(roomId);
+  const room = await availableRoomById(roomId);
+  // An archived channel remains readable so members do not lose history. It
+  // is still rejected by write/reaction paths below.
+  const channel = await channelForRoom(room, payload.channelId, true);
   const before = payload.before;
   // Recover a helper reply if the original sender lost its network response
   // after the human message was saved. Jobs are database-idempotent. Older
   // history pages skip this tiny recovery check during a long scrollback load.
-  if (before === undefined) await processPendingAiReplyJobs(roomId);
+  if (before === undefined && !channel.archived_at) await processPendingAiReplyJobs(roomId, channel.id);
   let beforeCursor: { createdAt: string; id: string } | null = null;
   if (before !== undefined) {
     const beforeRow = before && typeof before === 'object' ? before as Row : null;
@@ -942,6 +1151,7 @@ async function listMessages(user: User, payload: Payload) {
     .from('messages')
     .select(MESSAGE_FIELDS)
     .eq('room_id', roomId)
+    .eq('channel_id', channel.id)
     .is('deleted_at', null)
     .order('created_at', { ascending: false })
     .order('id', { ascending: false })
@@ -980,6 +1190,7 @@ async function listMessages(user: User, payload: Payload) {
   const oldest = page[page.length - 1] ?? null;
 
   return {
+    channel: publicChannel(channel, room),
     messages: page
       .map((message: Row) => publicMessage(
         message,
@@ -1028,6 +1239,7 @@ async function sendMessage(user: User, payload: Payload) {
   await ensureNotBanned(roomId, user.id);
   await activeMembership(roomId, user.id);
   const room = await availableRoomById(roomId);
+  const channel = await channelForRoom(room, payload.channelId);
   const profile = await profileFor(user.id);
 
   const { data: existing, error: existingError } = await admin
@@ -1039,7 +1251,10 @@ async function sendMessage(user: User, payload: Payload) {
     .maybeSingle();
   if (existingError) throw new RequestError(500, 'Could not check the message request.');
   if (existing) {
-    const aiReplies = await processAiReplyJobs(roomId, existing.id);
+    if (existing.channel_id !== channel.id) {
+      throw new RequestError(409, 'That message request is already being used in another channel.');
+    }
+    const aiReplies = await processAiReplyJobs(roomId, existing.id, existing.channel_id);
     const reactions = await reactionSummaryForMessages(user.id, [existing.id]);
     return { message: publicMessage(existing, profile, reactions.get(existing.id) ?? []), ai_replies: aiReplies };
   }
@@ -1058,6 +1273,7 @@ async function sendMessage(user: User, payload: Payload) {
     .from('messages')
     .insert({
       room_id: roomId,
+      channel_id: channel.id,
       sender_id: user.id,
       client_message_id: clientMessageId,
       body,
@@ -1068,7 +1284,7 @@ async function sendMessage(user: User, payload: Payload) {
     .select(MESSAGE_FIELDS)
     .single();
   if (messageError || !message) throw new RequestError(500, 'Could not save the message.');
-  const aiReplies = await processAiReplyJobs(roomId, message.id);
+  const aiReplies = await processAiReplyJobs(roomId, message.id, channel.id);
   return { message: publicMessage(message, profile), ai_replies: aiReplies };
 }
 
@@ -1078,13 +1294,17 @@ async function editMessage(user: User, payload: Payload) {
   const body = normalizedText(payload.body, 'Message', 2000);
   await activeMembership(roomId, user.id);
   await ensureNotBanned(roomId, user.id);
-  await availableRoomById(roomId);
+  const room = await availableRoomById(roomId);
+  // Archived channels are read-only retained history. Their messages remain
+  // available for audit/context but cannot be changed after archival.
+  const channel = await channelForRoom(room, payload.channelId);
 
   const { data: message, error: messageError } = await admin
     .from('messages')
     .select(MESSAGE_FIELDS)
     .eq('id', messageId)
     .eq('room_id', roomId)
+    .eq('channel_id', channel.id)
     .maybeSingle();
   if (messageError) throw new RequestError(500, 'Could not load that message.');
   if (!message || message.deleted_at) throw new RequestError(404, 'That message is no longer available.');
@@ -1098,6 +1318,7 @@ async function editMessage(user: User, payload: Payload) {
     .update({ body, edited_at: editedAt })
     .eq('id', messageId)
     .eq('room_id', roomId)
+    .eq('channel_id', channel.id)
     .eq('sender_id', user.id)
     .eq('message_kind', 'user')
     .is('deleted_at', null)
@@ -1118,13 +1339,17 @@ async function setMessageReaction(user: User, payload: Payload) {
   const active = requiredBoolean(payload.active, 'Reaction state');
   await activeMembership(roomId, user.id);
   await ensureNotBanned(roomId, user.id);
-  await availableRoomById(roomId);
+  const room = await availableRoomById(roomId);
+  // Archived channels are read-only retained history. The database trigger
+  // repeats the no-new-activity protection for defense in depth.
+  const channel = await channelForRoom(room, payload.channelId);
 
   const { data: message, error: messageError } = await admin
     .from('messages')
-    .select('id, room_id, deleted_at')
+    .select('id, room_id, channel_id, deleted_at')
     .eq('id', messageId)
     .eq('room_id', roomId)
+    .eq('channel_id', channel.id)
     .maybeSingle();
   if (messageError) throw new RequestError(500, 'Could not load that message.');
   if (!message || message.deleted_at) throw new RequestError(404, 'That message is no longer available.');
@@ -1192,13 +1417,15 @@ async function deleteMessage(user: User, payload: Payload) {
   const messageId = requiredUuid(payload.messageId, 'Message');
   const membership = await activeMembership(roomId, user.id);
   await ensureNotBanned(roomId, user.id);
-  await availableRoomById(roomId);
+  const room = await availableRoomById(roomId);
+  const channel = await channelForRoom(room, payload.channelId);
 
   const { data: message, error: messageError } = await admin
     .from('messages')
     .select(MESSAGE_FIELDS)
     .eq('id', messageId)
     .eq('room_id', roomId)
+    .eq('channel_id', channel.id)
     .maybeSingle();
   if (messageError) throw new RequestError(500, 'Could not load that message.');
   if (!message || message.deleted_at) throw new RequestError(404, 'That message is no longer available.');
@@ -1229,6 +1456,7 @@ async function deleteMessage(user: User, payload: Payload) {
     .update({ deleted_at: deletedAt, deleted_by: user.id })
     .eq('id', messageId)
     .eq('room_id', roomId)
+    .eq('channel_id', channel.id)
     .is('deleted_at', null)
     .select('id, sender_id, author_display_name, message_kind, deleted_at')
     .maybeSingle();
@@ -1277,11 +1505,12 @@ function roomHelperTopics(messages: Row[]) {
     .map(([term]) => term);
 }
 
-async function recentRoomHelperContext(roomId: string) {
+async function recentChannelHelperContext(roomId: string, channelId: string) {
   const { data, error } = await admin
     .from('messages')
     .select('body, author_display_name, created_at')
     .eq('room_id', roomId)
+    .eq('channel_id', channelId)
     .eq('message_kind', 'user')
     .is('deleted_at', null)
     .order('created_at', { ascending: false })
@@ -1307,7 +1536,8 @@ async function deterministicRoomHelperReply(job: Row) {
     return prefix + ' I am enabled and mention-only. Disabling or removing me stops future replies; the messages already in this room remain part of its history.';
   }
 
-  const history = await recentRoomHelperContext(job.room_id);
+  const channelId = requiredUuid(job.channel_id, 'Channel');
+  const history = await recentChannelHelperContext(job.room_id, channelId);
   const participants = new Set(history.map((message) => String(message.author_display_name ?? '').trim()).filter(Boolean));
   const topics = roomHelperTopics(history);
   if (command === 'topics') {
@@ -1327,7 +1557,7 @@ async function deterministicRoomHelperReply(job: Row) {
     + ' This summary is deterministic and does not quote the room.';
 }
 
-async function processAiReplyJobs(roomId: string, triggerMessageId: string) {
+async function processAiReplyJobs(roomId: string, triggerMessageId: string, channelId: string | null = null) {
   const replies: Row[] = [];
   const claimedJobs = new Set<string>();
   for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -1343,7 +1573,25 @@ async function processAiReplyJobs(roomId: string, triggerMessageId: string) {
       if (!job?.job_id || claimedJobs.has(job.job_id)) break;
       claimedJobs.add(job.job_id);
 
-      const body = await deterministicRoomHelperReply({ ...job, room_id: roomId });
+      let sourceChannelId = channelId;
+      if (!sourceChannelId) {
+        const { data: source, error: sourceError } = await admin
+          .from('messages')
+          .select('channel_id')
+          .eq('id', triggerMessageId)
+          .eq('room_id', roomId)
+          .maybeSingle();
+        if (sourceError || !source?.channel_id) {
+          throw sourceError ?? new Error('Could not find the room helper source channel.');
+        }
+        sourceChannelId = source.channel_id;
+      }
+
+      const body = await deterministicRoomHelperReply({
+        ...job,
+        room_id: roomId,
+        channel_id: sourceChannelId,
+      });
       const { data: completionData, error: completionError } = await admin.rpc('complete_ai_reply_job', {
         p_job_id: job.job_id,
         p_lease_token: leaseToken,
@@ -1357,6 +1605,8 @@ async function processAiReplyJobs(roomId: string, triggerMessageId: string) {
         .from('messages')
         .select(MESSAGE_FIELDS)
         .eq('id', completion.message_id)
+        .eq('room_id', roomId)
+        .eq('channel_id', sourceChannelId)
         .maybeSingle();
       if (replyError || !reply) throw replyError ?? new Error('Could not read the room helper reply.');
       replies.push(publicMessage(reply as Row, null));
@@ -1370,12 +1620,14 @@ async function processAiReplyJobs(roomId: string, triggerMessageId: string) {
   return replies;
 }
 
-async function processPendingAiReplyJobs(roomId: string) {
-  const { data, error } = await admin
+async function processPendingAiReplyJobs(roomId: string, channelId: string | null = null) {
+  let query = admin
     .from('ai_reply_jobs')
-    .select('trigger_message_id')
+    .select('trigger_message_id, channel_id')
     .eq('room_id', roomId)
-    .in('state', ['pending', 'processing'])
+    .in('state', ['pending', 'processing']);
+  if (channelId) query = query.eq('channel_id', channelId);
+  const { data, error } = await query
     .order('created_at', { ascending: true })
     .limit(3);
   if (error) {
@@ -1384,7 +1636,7 @@ async function processPendingAiReplyJobs(roomId: string) {
   }
   const replies: Row[] = [];
   for (const job of data ?? []) {
-    replies.push(...await processAiReplyJobs(roomId, job.trigger_message_id));
+    replies.push(...await processAiReplyJobs(roomId, job.trigger_message_id, job.channel_id ?? channelId));
   }
   return replies;
 }
@@ -2085,6 +2337,14 @@ Deno.serve(async (request) => {
         return json(request, { room: await joinRoom(user, payload) });
       case 'create_direct':
         return json(request, await createDirectConversation(user, payload), 201);
+      case 'list_channels':
+        return json(request, await listChannels(user, payload));
+      case 'create_channel':
+        return json(request, await createChannel(user, payload), 201);
+      case 'update_channel':
+        return json(request, await updateChannel(user, payload));
+      case 'archive_channel':
+        return json(request, await archiveChannel(user, payload));
       case 'list_messages':
         return json(request, await listMessages(user, payload));
       case 'list_inbox':

@@ -26,6 +26,7 @@
         profileDialog: byId('profile-dialog'), profileForm: byId('profile-form'), profileDialogAvatar: byId('profile-dialog-avatar'), profileDialogCurrentName: byId('profile-dialog-current-name'), profileDialogCurrentId: byId('profile-dialog-current-id'), profileDisplayName: byId('profile-display-name-input'), profileColor: byId('profile-color-input'), profileShowCreated: byId('profile-show-created-input'), profileShowAliases: byId('profile-show-aliases-input'), profileVisibility: byId('profile-visibility-input'), profileError: byId('profile-dialog-error'), platformAdminPanel: byId('platform-admin-panel'), platformAdminList: byId('platform-admin-list'), platformAdminAssign: byId('platform-admin-assign'), platformAdminUniqueId: byId('platform-admin-unique-id'),
         profileViewDialog: byId('profile-view-dialog'), profileViewContent: byId('profile-view-content'), profileViewError: byId('profile-view-error'),
         directDialog: byId('direct-dialog'), directSearch: byId('direct-search-input'), directPickerList: byId('direct-picker-list'),
+        channelDialog: byId('channel-dialog'), channelForm: byId('channel-form'), channelDialogKicker: byId('channel-dialog-kicker'), channelDialogTitle: byId('channel-dialog-title'), channelDialogMode: byId('channel-dialog-mode'), channelNameFields: byId('channel-name-fields'), channelNameInput: byId('channel-name-input'), channelArchiveFields: byId('channel-archive-fields'), channelDialogError: byId('channel-dialog-error'), channelArchiveAction: byId('channel-archive-action'), submitChannelDialog: byId('submit-channel-dialog'),
         editMessageDialog: byId('edit-message-dialog'), editMessageForm: byId('edit-message-form'), editMessageBody: byId('edit-message-body'), editMessageError: byId('edit-message-error'), saveEditMessage: byId('save-edit-message-dialog'),
         reactionDialog: byId('reaction-dialog'), reactionOptions: byId('reaction-options'), reactionError: byId('reaction-error'),
         commandDialog: byId('command-dialog'), commandInput: byId('command-input'), commandResults: byId('command-results'),
@@ -44,6 +45,7 @@
         messagesByRoom: new Map(),
         cursorsByRoom: new Map(),
         activeRoomId: null,
+        activeChannelId: null,
         route: 'home',
         friends: [],
         inboxByRoom: new Map(),
@@ -74,7 +76,8 @@
         reactingMessage: null,
         peopleReturnFocus: null,
         mobileDrawerReturnFocus: null,
-        mobileDrawerOpen: false
+        mobileDrawerOpen: false,
+        channelDialog: null
     };
 
     function element(tag, options = {}, children = []) {
@@ -164,6 +167,7 @@
         }
         state.cursorsByRoom.clear();
         state.activeRoomId = null;
+        state.activeChannelId = null;
         state.friends = [];
         state.inboxByRoom.clear();
         state.inboxLoadToken += 1;
@@ -191,6 +195,7 @@
         state.peopleReturnFocus = null;
         state.mobileDrawerReturnFocus = null;
         state.mobileDrawerOpen = false;
+        state.channelDialog = null;
         dom.app.classList.remove('people-open', 'mobile-drawer-open');
         dom.people.hidden = true;
         dom.peopleDrawerScrim.hidden = true;
@@ -230,6 +235,39 @@
 
     function activeRoom() {
         return state.rooms.find((room) => room.id === state.activeRoomId) ?? null;
+    }
+
+    function roomChannels(room) {
+        return Array.isArray(room?.channels) ? room.channels.slice().sort((left, right) => (
+            Number(left?.position ?? 0) - Number(right?.position ?? 0)
+            || String(left?.name ?? '').localeCompare(String(right?.name ?? ''))
+            || String(left?.id ?? '').localeCompare(String(right?.id ?? ''))
+        )) : [];
+    }
+
+    function defaultChannelFor(room) {
+        const channels = roomChannels(room);
+        return channels.find((channel) => channel.isDefault) ?? channels[0] ?? null;
+    }
+
+    function channelForRoom(room, channelId = state.activeChannelId) {
+        const channels = roomChannels(room);
+        if (channelId) {
+            const requested = channels.find((channel) => channel.id === channelId);
+            if (requested) return requested;
+        }
+        return defaultChannelFor(room);
+    }
+
+    // A room is the permission boundary; a channel is the conversation
+    // boundary. A stable composite key prevents drafts, cursors, and cached
+    // messages from leaking across sibling channels.
+    function conversationKey(roomId, channelId = null) {
+        return String(roomId ?? '') + '\u0000' + String(channelId ?? '__default__');
+    }
+
+    function activeChannel(room = activeRoom()) {
+        return channelForRoom(room, state.activeChannelId);
     }
 
     function roomCapabilities(room) {
@@ -318,9 +356,28 @@
         };
     }
 
+    function mapChannel(remote, roomId, roomKind) {
+        if (!remote?.id || typeof remote.id !== 'string') return null;
+        const defaultName = roomKind === 'direct' ? 'direct' : 'general';
+        return {
+            id: remote.id,
+            roomId,
+            name: normalizeText(remote.name) || defaultName,
+            position: Math.max(0, Number(remote.position) || 0),
+            isDefault: Boolean(remote.is_default),
+            isHidden: Boolean(remote.is_hidden),
+            archived: Boolean(remote.archived || remote.archived_at),
+            createdAt: remote.created_at ?? null,
+            updatedAt: remote.updated_at ?? null
+        };
+    }
+
     function mapRoom(remote) {
         const kind = remote.room_kind === 'direct' ? 'direct' : 'community';
         const directPeer = remote.direct_peer ?? null;
+        const channels = (Array.isArray(remote?.channels) ? remote.channels : [])
+            .map((channel) => mapChannel(channel, remote.id, kind))
+            .filter(Boolean);
         return {
             id: remote.id,
             remoteId: remote.id,
@@ -338,6 +395,7 @@
             typingPreviewEnabled: Boolean(remote.typing_preview_enabled),
             memberRole: remote.member_role ?? 'member',
             capabilities: remote.capabilities ?? {},
+            channels,
             updatedAt: remote.updated_at ?? remote.created_at ?? new Date().toISOString(),
             lastMessageAt: null,
             createdAt: remote.created_at ?? new Date().toISOString()
@@ -375,13 +433,14 @@
         return REACTION_OPTIONS.map((emoji) => byEmoji.get(emoji)).filter(Boolean);
     }
 
-    function mapMessage(remote) {
+    function mapMessage(remote, fallbackChannelId = null) {
         const accountKind = remote?.author_account_kind === 'registered'
             ? 'registered'
             : remote?.message_kind === 'user' ? 'legacy' : 'assistant';
         return {
             id: remote.id,
             roomId: remote.room_id,
+            channelId: remote.channel_id ?? fallbackChannelId ?? null,
             clientMessageId: remote.client_message_id,
             authorDisplayName: remote.author_display_name ?? 'Unknown member',
             authorUniqueId: remote.sender_unique_id ?? null,
@@ -410,12 +469,14 @@
         sortRoomsByActivity();
     }
 
-    function mergeMessages(roomId, remotes, prepend = false) {
-        const map = state.messagesByRoom.get(roomId) ?? new Map();
+    function mergeMessages(roomId, remotes, prepend = false, channelId = null) {
+        const expectedChannelId = channelId ?? remotes?.find((remote) => remote?.channel_id)?.channel_id ?? activeChannel()?.id ?? null;
+        const key = conversationKey(roomId, expectedChannelId);
+        const map = state.messagesByRoom.get(key) ?? new Map();
         const removedIds = [];
         for (const remote of remotes ?? []) {
-            const message = mapMessage(remote);
-            if (message.roomId !== roomId) continue;
+            const message = mapMessage(remote, expectedChannelId);
+            if (message.roomId !== roomId || message.channelId !== expectedChannelId) continue;
             if (message.deletedAt) {
                 map.delete(message.id);
                 removedIds.push(message.id);
@@ -434,20 +495,20 @@
         const sorted = Array.from(map.values()).sort((left, right) => (
             String(left.createdAt).localeCompare(String(right.createdAt)) || String(left.id).localeCompare(String(right.id))
         ));
-        state.messagesByRoom.set(roomId, new Map(sorted.map((message) => [message.id, message])));
+        state.messagesByRoom.set(key, new Map(sorted.map((message) => [message.id, message])));
         const latest = sorted.at(-1)?.createdAt ?? null;
         const room = state.rooms.find((candidate) => candidate.id === roomId);
-        if (room) {
+        if (room && latest && (!room.lastMessageAt || roomActivityTime({ lastMessageAt: latest }) >= roomActivityTime(room))) {
             room.lastMessageAt = latest;
             sortRoomsByActivity();
         }
-        void state.store?.saveMessages(sorted);
-        for (const messageId of removedIds) void state.store?.removeMessage(messageId);
+        void state.store?.saveMessages(sorted, expectedChannelId);
+        for (const messageId of removedIds) void state.store?.removeMessage(messageId, expectedChannelId);
         return sorted;
     }
 
-    function messagesFor(roomId) {
-        return Array.from(state.messagesByRoom.get(roomId)?.values() ?? []);
+    function messagesFor(roomId, channelId = activeChannel()?.id ?? null) {
+        return Array.from(state.messagesByRoom.get(conversationKey(roomId, channelId))?.values() ?? []);
     }
 
     function hasPendingFriends() {
@@ -483,7 +544,12 @@
         const directRooms = state.rooms.filter((room) => room.kind === 'direct');
         const communityRooms = state.rooms.filter((room) => room.kind !== 'direct');
         for (const room of directRooms) dom.directList.append(roomButton(room, '•'));
-        for (const room of communityRooms) dom.roomList.append(roomButton(room, '#'));
+        for (const room of communityRooms) {
+            dom.roomList.append(roomButton(room, '#'));
+            if (state.route === 'room' && room.id === state.activeRoomId) {
+                dom.roomList.append(renderCommunityChannels(room));
+            }
+        }
         dom.emptyDirectList.hidden = directRooms.length > 0;
         dom.emptyRoomList.hidden = communityRooms.length > 0;
 
@@ -512,11 +578,220 @@
         const unread = Math.max(0, Number(inboxEntryFor(room).unreadCount) || 0);
         const unreadLabel = unread ? ', ' + unread + ' unread message' + (unread === 1 ? '' : 's') : '';
         const accessLabel = room.kind !== 'direct' && room.accessMode === 'private' ? 'private room, ' : '';
-        const control = element('button', { type: 'button', className: 'relay-room-item' + (state.route === 'room' && room.id === state.activeRoomId ? ' is-active' : ''), title: room.name, ariaLabel: 'Open ' + accessLabel + room.name + unreadLabel, onClick: () => void selectRoom(room.id) });
+        const active = state.route === 'room' && room.id === state.activeRoomId;
+        const control = element('button', {
+            type: 'button',
+            className: 'relay-room-item' + (active ? ' is-active' : ''),
+            title: room.name,
+            ariaLabel: 'Open ' + accessLabel + room.name + unreadLabel,
+            'aria-current': active && room.kind === 'direct' ? 'page' : null,
+            'aria-expanded': room.kind === 'community' ? (active ? 'true' : 'false') : null,
+            onClick: () => void selectRoom(room.id)
+        });
         control.append(element('span', { className: 'room-glyph', text: glyph }), element('span', { className: 'room-name', text: room.name }));
         if (room.accessMode === 'private' && room.kind !== 'direct') control.append(element('span', { className: 'room-lock', text: '◈', title: 'Private room', 'aria-hidden': 'true' }));
         if (unread) control.append(element('b', { className: 'room-unread', text: unread > 99 ? '99+' : String(unread), 'aria-hidden': 'true' }));
         return control;
+    }
+
+    function renderCommunityChannelRow(room, channel, archived = false) {
+        const isActive = channel.id === activeChannel(room)?.id;
+        const row = element('div', { className: 'room-channel-row' + (archived ? ' is-archived' : '') });
+        const label = '# ' + channel.name + (archived ? ' · archived' : '');
+        const control = element('button', {
+            type: 'button',
+            className: 'relay-channel-item' + (isActive ? ' is-active' : '') + (archived ? ' is-archived' : ''),
+            text: label,
+            'aria-current': isActive ? 'page' : null,
+            ariaLabel: 'Open ' + (archived ? 'archived ' : '') + 'channel ' + channel.name,
+            onClick: () => void selectChannel(room.id, channel.id)
+        });
+        row.append(control);
+        if (!archived && roomCapabilities(room).can_manage_channels) {
+            row.append(button('⋯', 'bare-icon channel-manage-button', () => openChannelDialog(room, 'rename', channel), {
+                ariaLabel: 'Manage channel ' + channel.name,
+                title: 'Manage channel'
+            }));
+        }
+        return row;
+    }
+
+    function renderCommunityChannels(room) {
+        const wrap = element('section', { className: 'room-channel-list', ariaLabel: room.name + ' text channels' });
+        const heading = element('div', { className: 'room-channel-heading' });
+        heading.append(element('span', { text: 'TEXT CHANNELS' }));
+        if (roomCapabilities(room).can_manage_channels) {
+            heading.append(button('+', 'bare-icon channel-add-button', () => openChannelDialog(room, 'create'), {
+                ariaLabel: 'Create a text channel in ' + room.name,
+                title: 'Create text channel'
+            }));
+        }
+        wrap.append(heading);
+        const activeChannels = roomChannels(room).filter((channel) => !channel.archived && !channel.isHidden);
+        for (const channel of activeChannels) wrap.append(renderCommunityChannelRow(room, channel));
+        if (!activeChannels.length) {
+            wrap.append(element('p', { className: 'sidebar-empty', text: 'No active text channels.' }));
+        }
+
+        const archivedChannels = roomChannels(room).filter((channel) => channel.archived && !channel.isHidden);
+        if (archivedChannels.length) {
+            const archived = element('details', { className: 'archived-channel-list' });
+            archived.open = archivedChannels.some((channel) => channel.id === activeChannel(room)?.id);
+            archived.append(element('summary', { text: 'ARCHIVED · ' + archivedChannels.length }));
+            for (const channel of archivedChannels) archived.append(renderCommunityChannelRow(room, channel, true));
+            wrap.append(archived);
+        }
+        return wrap;
+    }
+
+    function replaceRoomChannel(roomId, remoteChannel) {
+        const room = state.rooms.find((candidate) => candidate.id === roomId);
+        if (!room) return null;
+        const channel = mapChannel(remoteChannel, room.id, room.kind);
+        if (!channel) return null;
+        const index = room.channels.findIndex((candidate) => candidate.id === channel.id);
+        if (index >= 0) room.channels[index] = channel;
+        else room.channels.push(channel);
+        room.channels = roomChannels(room);
+        void state.store?.saveRoom(room);
+        void state.store?.saveChannel(channel);
+        return channel;
+    }
+
+    function replaceRoomChannels(roomId, remoteChannels) {
+        const room = state.rooms.find((candidate) => candidate.id === roomId);
+        if (!room || !Array.isArray(remoteChannels)) return null;
+        room.channels = remoteChannels
+            .map((channel) => mapChannel(channel, room.id, room.kind))
+            .filter(Boolean);
+        room.channels = roomChannels(room);
+        void state.store?.saveRoom(room);
+        void state.store?.saveChannels(room.channels);
+        return room;
+    }
+
+    async function refreshRoomChannels(room, options = {}) {
+        if (!room || !state.cloud || room.kind === 'direct') return room;
+        const selectedBefore = room.channels?.find((channel) => channel.id === state.activeChannelId) ?? null;
+        try {
+            const result = await state.cloud.listChannels(room.remoteId, { includeArchived: true });
+            const currentRoom = replaceRoomChannels(room.id, result?.channels);
+            if (!currentRoom) return room;
+            const selectedAfter = currentRoom.channels.find((channel) => channel.id === state.activeChannelId) ?? null;
+            if (state.route === 'room' && state.activeRoomId === currentRoom.id
+                && selectedBefore && !selectedBefore.archived && selectedAfter?.archived) {
+                await selectChannel(currentRoom.id, defaultChannelFor(currentRoom)?.id ?? null);
+                return currentRoom;
+            }
+            const selectedChannelChanged = Boolean(
+                selectedBefore
+                && selectedAfter
+                && (selectedBefore.name !== selectedAfter.name
+                    || selectedBefore.archived !== selectedAfter.archived)
+            );
+            if (!options.quiet || (state.route === 'room' && state.activeRoomId === currentRoom.id && selectedChannelChanged)) {
+                renderAll();
+            } else {
+                renderSidebar();
+            }
+            return currentRoom;
+        } catch (error) {
+            if (!options.quiet) setStatus('Channels could not be refreshed. ' + errorMessage(error), true);
+            return room;
+        }
+    }
+
+    function publishChannelLifecycle(room, event, channelId) {
+        if (!room || typeof state.cloud?.publishChannelLifecycle !== 'function') return;
+        void state.cloud.publishChannelLifecycle(room.remoteId, {
+            event,
+            channel_id: channelId ?? null
+        }).catch(() => {});
+    }
+
+    function closeChannelDialog() {
+        state.channelDialog = null;
+        dom.channelDialogError.textContent = '';
+        if (dom.channelDialog.open) dom.channelDialog.close();
+    }
+
+    function openChannelDialog(room, mode = 'create', channel = null) {
+        if (!room || room.kind === 'direct' || !roomCapabilities(room).can_manage_channels) return;
+        if ((mode === 'rename' || mode === 'archive') && !channel) return;
+        state.channelDialog = { roomId: room.id, channelId: channel?.id ?? null, mode };
+        dom.channelDialogMode.value = mode;
+        dom.channelDialogError.textContent = '';
+        dom.channelNameFields.hidden = mode === 'archive';
+        dom.channelArchiveFields.hidden = mode !== 'archive';
+        dom.channelArchiveAction.hidden = mode !== 'rename' || Boolean(channel?.isDefault);
+        dom.channelNameInput.value = mode === 'create' ? '' : (channel?.name ?? '');
+        const copy = mode === 'archive'
+            ? ['ARCHIVE CHANNEL', 'Archive #' + channel.name, 'Archive channel']
+            : mode === 'rename'
+                ? ['CHANNEL SETTINGS', 'Manage #' + channel.name, 'Save channel']
+                : ['TEXT CHANNEL', 'Create channel', 'Create channel'];
+        dom.channelDialogKicker.textContent = copy[0];
+        dom.channelDialogTitle.textContent = copy[1];
+        dom.submitChannelDialog.textContent = copy[2];
+        dom.submitChannelDialog.classList.toggle('danger', mode === 'archive');
+        dom.submitChannelDialog.classList.toggle('primary', mode !== 'archive');
+        if (!dom.channelDialog.open) dom.channelDialog.showModal();
+        window.setTimeout(() => (mode === 'archive' ? dom.submitChannelDialog : dom.channelNameInput)?.focus(), 0);
+    }
+
+    async function saveChannelDialog() {
+        const target = state.channelDialog;
+        const room = state.rooms.find((candidate) => candidate.id === target?.roomId);
+        const channel = room?.channels?.find((candidate) => candidate.id === target?.channelId) ?? null;
+        if (!target || !room || room.kind === 'direct' || !roomCapabilities(room).can_manage_channels) {
+            closeChannelDialog();
+            return;
+        }
+        const name = normalizeText(dom.channelNameInput.value);
+        dom.channelDialogError.textContent = '';
+        dom.submitChannelDialog.disabled = true;
+        try {
+            if (target.mode === 'create') {
+                if (!name) throw new Error('Enter a channel name.');
+                const result = await state.cloud.createChannel({ roomId: room.remoteId, name });
+                const created = replaceRoomChannel(room.id, result?.channel);
+                if (!created) throw new Error('The new channel could not be loaded.');
+                publishChannelLifecycle(room, 'created', created.id);
+                closeChannelDialog();
+                setStatus('#' + created.name + ' created.');
+                await selectChannel(room.id, created.id);
+                return;
+            }
+            if (!channel) throw new Error('That channel is no longer available.');
+            if (target.mode === 'rename') {
+                if (!name) throw new Error('Enter a channel name.');
+                if (name === channel.name) { closeChannelDialog(); return; }
+                const result = await state.cloud.updateChannel({ roomId: room.remoteId, channelId: channel.id, name });
+                const updated = replaceRoomChannel(room.id, result?.channel);
+                if (!updated) throw new Error('The updated channel could not be loaded.');
+                publishChannelLifecycle(room, 'updated', updated.id);
+                closeChannelDialog();
+                renderAll();
+                setStatus('Channel renamed to #' + updated.name + '.');
+                return;
+            }
+            if (channel.isDefault) throw new Error('The default channel cannot be archived.');
+            const result = await state.cloud.archiveChannel({ roomId: room.remoteId, channelId: channel.id });
+            const archived = replaceRoomChannel(room.id, result?.channel ?? { ...channel, archived: true });
+            if (!archived) throw new Error('The archived channel could not be loaded.');
+            publishChannelLifecycle(room, 'archived', archived.id);
+            closeChannelDialog();
+            setStatus('#' + archived.name + ' is archived. Its history is retained as read-only.');
+            if (state.activeRoomId === room.id && state.activeChannelId === archived.id) {
+                await selectChannel(room.id, defaultChannelFor(room)?.id ?? null);
+            } else {
+                renderAll();
+            }
+        } catch (error) {
+            dom.channelDialogError.textContent = errorMessage(error);
+        } finally {
+            dom.submitChannelDialog.disabled = false;
+        }
     }
 
     function renderHeader() {
@@ -529,8 +804,9 @@
         else if (state.route === 'discover') { title = 'Discover rooms'; kicker = 'PUBLIC SPACES'; mark = '◌'; }
         else if (state.route === 'room') {
             room = activeRoom();
-            title = room ? room.name : 'Room';
-            kicker = room?.kind === 'direct' ? 'DIRECT MESSAGE' : (room?.accessMode === 'private' ? 'PRIVATE ROOM' : 'PUBLIC ROOM');
+            const channel = activeChannel(room);
+            title = room?.kind === 'direct' ? (room?.name ?? 'Direct message') : (channel ? '# ' + channel.name : (room?.name ?? 'Room'));
+            kicker = room?.kind === 'direct' ? 'DIRECT MESSAGE' : (room?.accessMode === 'private' ? 'PRIVATE COMMUNITY' : 'PUBLIC COMMUNITY');
             mark = room?.kind === 'direct' ? '@' : '#';
         }
         dom.headerTitle.textContent = title;
@@ -710,9 +986,9 @@
         return element('div', { className: 'relay-empty' }, [element('span', { className: 'relay-empty-mark', text: mark }), element('h3', { text: title }), element('p', { text })]);
     }
 
-    function captureRoomViewport(roomId) {
+    function captureRoomViewport(roomId, channelId = activeChannel()?.id ?? null) {
         const scroll = dom.view.querySelector('.message-scroll');
-        if (!scroll || scroll.dataset.roomId !== roomId) return null;
+        if (!scroll || scroll.dataset.roomId !== roomId || (scroll.dataset.channelId ?? '') !== String(channelId ?? '')) return null;
         const input = dom.view.querySelector('.relay-composer textarea');
         const distanceFromBottom = scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop;
         return {
@@ -725,10 +1001,10 @@
         };
     }
 
-    function restoreRoomViewport(roomId, viewport, behavior = 'bottom', focusComposer = false) {
+    function restoreRoomViewport(roomId, channelId, viewport, behavior = 'bottom', focusComposer = false) {
         window.setTimeout(() => {
             const scroll = dom.view.querySelector('.message-scroll');
-            if (!scroll || scroll.dataset.roomId !== roomId) return;
+            if (!scroll || scroll.dataset.roomId !== roomId || (scroll.dataset.channelId ?? '') !== String(channelId ?? '')) return;
             if (behavior === 'prepend' && viewport) {
                 scroll.scrollTop = Math.max(0, scroll.scrollHeight - viewport.scrollHeight + viewport.scrollTop);
             } else if (behavior === 'bottom' || !viewport || viewport.nearBottom) {
@@ -755,28 +1031,34 @@
             renderView();
             return;
         }
+        const channel = activeChannel(room);
+        const channelId = channel?.id ?? null;
+        const key = conversationKey(room.id, channelId);
         const chat = element('section', { className: 'chat-view' });
-        const scroll = element('div', { className: 'message-scroll', dataset: { roomId: room.id } });
-        const cursor = state.cursorsByRoom.get(room.id);
+        const scroll = element('div', { className: 'message-scroll', dataset: { roomId: room.id, channelId: channelId ?? '' } });
+        const cursor = state.cursorsByRoom.get(key);
         if (cursor?.next) {
             const loading = Boolean(cursor.loading || cursor.autoTimer);
             scroll.append(button(
                 cursor.halted ? 'History paused — reopen room to retry'
                     : loading ? 'Loading earlier messages…' : 'Show earlier messages',
                 'message-load',
-                () => void loadEarlierMessages(room),
+                () => void loadEarlierMessages(room, channel),
                 { disabled: loading || Boolean(cursor.halted) }
             ));
         }
-        const messages = messagesFor(room.id);
+        const messages = messagesFor(room.id, channelId);
         if (!messages.length) {
             const welcome = element('div', { className: 'message-welcome' });
             const welcomeCopy = room.kind === 'direct'
                 ? 'This direct conversation is private to the two people in it.'
-                : room.accessMode === 'private'
-                    ? 'This private room is ready for the people you invited.'
-                    : 'Start the conversation. Public rooms are listed in Discover.';
-            welcome.append(element('h2', { text: 'Welcome to ' + room.name }), element('p', { text: welcomeCopy }));
+                : channel
+                    ? 'You’re at the beginning of #' + channel.name + '.'
+                    : room.accessMode === 'private'
+                        ? 'This private community is ready for the people you invited.'
+                        : 'Start the conversation. Public communities are listed in Discover.';
+            const welcomeTitle = room.kind === 'direct' ? 'Welcome to ' + room.name : (channel ? '#' + channel.name : 'Welcome to ' + room.name);
+            welcome.append(element('h2', { text: welcomeTitle }), element('p', { text: welcomeCopy }));
             scroll.append(welcome);
         }
         let previous = null;
@@ -788,9 +1070,16 @@
             else scroll.append(renderContinuation(message));
             previous = message;
         }
-        chat.append(scroll, renderTypingIndicator(room), renderComposer(room));
+        if (channel?.archived) {
+            chat.append(scroll, element('p', {
+                className: 'archived-channel-notice',
+                text: '#' + channel.name + ' is archived. Its retained history is read-only.'
+            }));
+        } else {
+            chat.append(scroll, renderTypingIndicator(room, channel), renderComposer(room, channel));
+        }
         dom.view.append(chat);
-        restoreRoomViewport(room.id, options?.viewport ?? null, options?.scrollBehavior ?? (options?.viewport ? 'preserve' : 'bottom'), Boolean(options?.focusComposer));
+        restoreRoomViewport(room.id, channelId, options?.viewport ?? null, options?.scrollBehavior ?? (options?.viewport ? 'preserve' : 'bottom'), Boolean(options?.focusComposer));
     }
 
     function isOwnMessage(message) {
@@ -811,18 +1100,24 @@
     function renderMessageReactions(message) {
         const reactions = (message.reactionState ?? []).filter((reaction) => reaction.count > 0);
         if (!reactions.length) return null;
+        const archived = Boolean(activeChannel(activeRoom())?.archived);
         const bar = element('div', { className: 'message-reactions', ariaLabel: 'Message reactions' });
         for (const reaction of reactions) {
             const label = reaction.emoji + ' ' + reaction.count;
             const action = reaction.reactedByMe ? 'Remove your ' + reaction.emoji + ' reaction' : 'Add ' + reaction.emoji + ' reaction';
-            bar.append(button(label, 'reaction-chip' + (reaction.reactedByMe ? ' is-mine' : ''), () => {
-                void setMessageReaction(message, reaction.emoji, !reaction.reactedByMe);
-            }, { ariaLabel: action, title: action }));
+            if (archived) {
+                bar.append(element('span', { className: 'reaction-chip is-disabled' + (reaction.reactedByMe ? ' is-mine' : ''), text: label, ariaLabel: label + ', archived channel' }));
+            } else {
+                bar.append(button(label, 'reaction-chip' + (reaction.reactedByMe ? ' is-mine' : ''), () => {
+                    void setMessageReaction(message, reaction.emoji, !reaction.reactedByMe);
+                }, { ariaLabel: action, title: action }));
+            }
         }
         return bar;
     }
 
     function renderMessageActions(message) {
+        if (activeChannel(activeRoom())?.archived) return null;
         const actions = [button('React', 'message-action-button', () => openReactionPicker(message), { ariaLabel: 'Add a reaction' })];
         if (isOwnMessage(message)) {
             actions.push(button('Edit', 'message-action-button', () => openEditMessage(message), { ariaLabel: 'Edit message' }));
@@ -876,19 +1171,20 @@
         return line;
     }
 
-    function typingEntries(roomId) {
-        const entries = state.typingByRoom.get(roomId);
+    function typingEntries(roomId, channelId = activeChannel()?.id ?? null) {
+        const key = conversationKey(roomId, channelId);
+        const entries = state.typingByRoom.get(key);
         if (!entries) return [];
         const now = Date.now();
         for (const [uniqueId, entry] of entries) {
             if (entry.expiresAt <= now) entries.delete(uniqueId);
         }
-        if (!entries.size) state.typingByRoom.delete(roomId);
+        if (!entries.size) state.typingByRoom.delete(key);
         return Array.from(entries?.values() ?? []);
     }
 
-    function typingCopy(room) {
-        const entries = typingEntries(room.id);
+    function typingCopy(room, channel = activeChannel(room)) {
+        const entries = typingEntries(room.id, channel?.id ?? null);
         if (!entries.length) return '';
         const names = entries.map((entry) => entry.displayName).slice(0, 3);
         const nameText = names.length === 1 ? names[0]
@@ -902,15 +1198,16 @@
             : nameText + (entries.length === 1 ? ' is typing…' : ' are typing…');
     }
 
-    function renderTypingIndicator(room) {
-        return element('p', { id: 'typing-indicator', className: 'typing-indicator', text: typingCopy(room), hidden: !typingCopy(room) });
+    function renderTypingIndicator(room, channel) {
+        const copy = typingCopy(room, channel);
+        return element('p', { id: 'typing-indicator', className: 'typing-indicator', text: copy, hidden: !copy });
     }
 
-    function refreshTypingIndicator(room) {
-        if (!room || state.route !== 'room' || state.activeRoomId !== room.id) return;
+    function refreshTypingIndicator(room, channel = activeChannel(room)) {
+        if (!room || state.route !== 'room' || state.activeRoomId !== room.id || state.activeChannelId !== (channel?.id ?? null)) return;
         const indicator = byId('typing-indicator');
         if (!indicator) return;
-        const copy = typingCopy(room);
+        const copy = typingCopy(room, channel);
         indicator.textContent = copy;
         indicator.hidden = !copy;
     }
@@ -924,14 +1221,16 @@
         return state.memberDirectoryByRoom.get(room.id)?.get(uniqueId) ?? null;
     }
 
-    function receiveTyping(room, payload) {
+    function receiveTyping(room, channel, payload) {
         if (!payload || typeof payload !== 'object') return;
+        if (channel?.id && payload.channel_id && payload.channel_id !== channel.id) return;
         const uniqueId = typeof payload.sender_unique_id === 'string' ? payload.sender_unique_id.trim().toUpperCase() : '';
         const typing = payload.typing;
         if (!/^U-[0-9A-F]{12}$/.test(uniqueId) || typeof typing !== 'boolean' || uniqueId === state.profile?.uniqueId) return;
         const member = knownTypingMember(room, uniqueId);
         if (!member) return;
-        const entries = state.typingByRoom.get(room.id) ?? new Map();
+        const key = conversationKey(room.id, channel?.id ?? null);
+        const entries = state.typingByRoom.get(key) ?? new Map();
         if (!typing) {
             entries.delete(uniqueId);
         } else {
@@ -943,20 +1242,22 @@
                 preview,
                 expiresAt: Date.now() + 1_800
             });
-            window.setTimeout(() => refreshTypingIndicator(room), 1_850);
+            window.setTimeout(() => refreshTypingIndicator(room, channel), 1_850);
         }
-        if (entries.size) state.typingByRoom.set(room.id, entries); else state.typingByRoom.delete(room.id);
-        refreshTypingIndicator(room);
+        if (entries.size) state.typingByRoom.set(key, entries); else state.typingByRoom.delete(key);
+        refreshTypingIndicator(room, channel);
     }
 
-    function clearTypingTimer(map, roomId) {
-        const timer = map.get(roomId);
+    function clearTypingTimer(map, roomId, channelId = activeChannel()?.id ?? null) {
+        const key = conversationKey(roomId, channelId);
+        const timer = map.get(key);
         if (timer) window.clearTimeout(timer);
-        map.delete(roomId);
+        map.delete(key);
     }
 
-    async function publishTyping(room, value, forceStop = false) {
-        clearTypingTimer(state.typingSendTimers, room.id);
+    async function publishTyping(room, channel, value, forceStop = false) {
+        const channelId = channel?.id ?? null;
+        clearTypingTimer(state.typingSendTimers, room.id, channelId);
         const typing = !forceStop && Boolean(String(value ?? '').trim());
         const payload = {
             sender_unique_id: state.profile?.uniqueId,
@@ -966,7 +1267,11 @@
                 : {})
         };
         try {
-            await state.cloud?.publishTyping(room.remoteId, payload);
+            if (typeof state.cloud?.publishChannelTyping === 'function') {
+                await state.cloud.publishChannelTyping(room.remoteId, channelId, payload);
+            } else {
+                await state.cloud?.publishTyping(room.remoteId, payload, channelId);
+            }
         } catch (error) {
             // Typing is intentionally best-effort. A failed ephemeral update
             // must never interrupt an otherwise usable room composer.
@@ -974,74 +1279,87 @@
         }
     }
 
-    function queueTyping(room, value) {
-        clearTypingTimer(state.typingStopTimers, room.id);
+    function queueTyping(room, channel, value) {
+        const channelId = channel?.id ?? null;
+        const key = conversationKey(room.id, channelId);
+        clearTypingTimer(state.typingStopTimers, room.id, channelId);
         if (!String(value ?? '').trim()) {
-            void publishTyping(room, '', true);
+            void publishTyping(room, channel, '', true);
             return;
         }
-        const elapsed = Date.now() - (state.typingLastSentAt.get(room.id) ?? 0);
+        const elapsed = Date.now() - (state.typingLastSentAt.get(key) ?? 0);
         const send = () => {
-            state.typingLastSentAt.set(room.id, Date.now());
-            void publishTyping(room, value);
+            state.typingLastSentAt.set(key, Date.now());
+            void publishTyping(room, channel, value);
         };
         if (elapsed >= 250) send();
         else {
             const timer = window.setTimeout(send, 250 - elapsed);
-            state.typingSendTimers.set(room.id, timer);
+            state.typingSendTimers.set(key, timer);
         }
         const stopTimer = window.setTimeout(() => {
-            state.typingLastSentAt.delete(room.id);
-            void publishTyping(room, '', true);
+            state.typingLastSentAt.delete(key);
+            void publishTyping(room, channel, '', true);
         }, 1_500);
-        state.typingStopTimers.set(room.id, stopTimer);
+        state.typingStopTimers.set(key, stopTimer);
     }
 
-    function stopTyping(room) {
-        clearTypingTimer(state.typingSendTimers, room.id);
-        clearTypingTimer(state.typingStopTimers, room.id);
-        state.typingLastSentAt.delete(room.id);
-        void publishTyping(room, '', true);
+    function stopTyping(room, channel = activeChannel(room)) {
+        const channelId = channel?.id ?? null;
+        const key = conversationKey(room.id, channelId);
+        clearTypingTimer(state.typingSendTimers, room.id, channelId);
+        clearTypingTimer(state.typingStopTimers, room.id, channelId);
+        state.typingLastSentAt.delete(key);
+        void publishTyping(room, channel, '', true);
     }
 
-    function renderComposer(room) {
+    function renderComposer(room, channel = activeChannel(room)) {
+        const channelId = channel?.id ?? null;
+        const key = conversationKey(room.id, channelId);
         const form = element('form', { className: 'relay-composer' });
-        const input = element('textarea', { placeholder: room.kind === 'direct' ? 'Message ' + room.name : 'Message #' + room.name, ariaLabel: 'Message ' + room.name });
+        const label = room.kind === 'direct' ? room.name : '#' + (channel?.name ?? room.name);
+        const input = element('textarea', { placeholder: 'Message ' + label, ariaLabel: 'Message ' + label });
         input.rows = 1;
         input.maxLength = 2000;
-        input.value = state.draftsByRoom.get(room.id) ?? '';
+        input.value = state.draftsByRoom.get(key) ?? '';
         input.addEventListener('input', () => {
-            state.draftsByRoom.set(room.id, input.value);
+            state.draftsByRoom.set(key, input.value);
             input.style.height = 'auto';
             input.style.height = Math.min(input.scrollHeight, 160) + 'px';
-            queueTyping(room, input.value);
+            queueTyping(room, channel, input.value);
         });
         input.addEventListener('keydown', (event) => {
             if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); form.requestSubmit(); }
         });
         const send = button('Send', 'button primary', () => {});
         send.type = 'submit';
-        form.addEventListener('submit', (event) => { event.preventDefault(); void sendMessage(room, input, send); });
+        form.addEventListener('submit', (event) => { event.preventDefault(); void sendMessage(room, channel, input, send); });
         const bottom = element('div', { className: 'composer-bottom' }, [element('small', { text: 'Enter to send · Shift Enter for a new line' }), send]);
         form.append(input, bottom);
         return form;
     }
 
-    async function sendMessage(room, input, sendButton) {
+    async function sendMessage(room, channel, input, sendButton) {
+        if (!room || channel?.archived) {
+            setStatus('This channel is archived and read-only.', true);
+            return;
+        }
         const body = normalizeText(input.value);
         if (!body) return;
         if (body.length > 2000) { setStatus('Messages can be at most 2,000 characters.', true); return; }
-        const viewport = captureRoomViewport(room.id);
+        const channelId = channel?.id ?? null;
+        const key = conversationKey(room.id, channelId);
+        const viewport = captureRoomViewport(room.id, channelId);
         let sent = false;
         try {
-            stopTyping(room);
+            stopTyping(room, channel);
             state.engine?.createMessage(window.createCloudUuid(), room.id, state.profile.uniqueId, state.profile.displayName, body, new Date().toISOString(), 'cloud');
             sendButton.disabled = true;
-            const result = await state.cloud.sendMessage({ roomId: room.remoteId, body, clientMessageId: window.createCloudUuid() });
-            if (result?.message) mergeMessages(room.id, [result.message]);
-            if (Array.isArray(result?.ai_replies)) mergeMessages(room.id, result.ai_replies);
+            const result = await state.cloud.sendMessage({ roomId: room.remoteId, channelId, body, clientMessageId: window.createCloudUuid() });
+            if (result?.message) mergeMessages(room.id, [result.message], false, channelId);
+            if (Array.isArray(result?.ai_replies)) mergeMessages(room.id, result.ai_replies, false, channelId);
             input.value = '';
-            state.draftsByRoom.delete(room.id);
+            state.draftsByRoom.delete(key);
             input.style.height = 'auto';
             setStatus('');
             sent = true;
@@ -1055,8 +1373,11 @@
     }
 
     function openEditMessage(message) {
-        if (!isOwnMessage(message)) return;
-        state.editingMessage = { roomId: message.roomId, messageId: message.id };
+        const room = activeRoom();
+        const channel = activeChannel(room);
+        if (!room || channel?.archived || !isOwnMessage(message)
+            || message.roomId !== room.id || message.channelId !== (channel?.id ?? null)) return;
+        state.editingMessage = { roomId: message.roomId, channelId: message.channelId ?? null, messageId: message.id };
         dom.editMessageBody.value = message.body;
         dom.editMessageError.textContent = '';
         if (!dom.editMessageDialog.open) dom.editMessageDialog.showModal();
@@ -1075,11 +1396,18 @@
     async function saveMessageEdit() {
         const target = state.editingMessage;
         const room = activeRoom();
-        if (!target || !room || target.roomId !== room.id) {
+        const channel = activeChannel(room);
+        const channelId = channel?.id ?? null;
+        if (!target || !room || target.roomId !== room.id || target.channelId !== channelId) {
             closeEditMessage();
             return;
         }
-        const current = state.messagesByRoom.get(room.id)?.get(target.messageId);
+        if (channel?.archived) {
+            closeEditMessage();
+            setStatus('This channel is archived and read-only.', true);
+            return;
+        }
+        const current = storedMessage(room.id, channelId, target.messageId);
         if (!current || !isOwnMessage(current)) {
             dom.editMessageError.textContent = 'That message can no longer be edited.';
             return;
@@ -1097,11 +1425,11 @@
             closeEditMessage();
             return;
         }
-        const viewport = captureRoomViewport(room.id);
+        const viewport = captureRoomViewport(room.id, channelId);
         dom.saveEditMessage.disabled = true;
         try {
-            const result = await state.cloud.editMessage({ roomId: room.remoteId, messageId: current.id, body });
-            if (result?.message) mergeMessages(room.id, [result.message]);
+            const result = await state.cloud.editMessage({ roomId: room.remoteId, channelId, messageId: current.id, body });
+            if (result?.message) mergeMessages(room.id, [result.message], false, channelId);
             closeEditMessage();
             renderView({ room: { viewport, scrollBehavior: 'preserve' } });
             setStatus('Message edited.');
@@ -1114,16 +1442,18 @@
 
     async function deleteMessage(message) {
         const room = activeRoom();
-        if (!room || message.roomId !== room.id || !canRemoveMessage(message)) return;
+        const channel = activeChannel(room);
+        const channelId = channel?.id ?? null;
+        if (!room || channel?.archived || message.roomId !== room.id || message.channelId !== channelId || !canRemoveMessage(message)) return;
         const own = isOwnMessage(message);
         const confirmation = own
             ? 'Remove this message for everyone in the room?'
             : 'Remove this member’s message for everyone in the room? This action is recorded in the moderation activity.';
         if (!window.confirm(confirmation)) return;
-        const viewport = captureRoomViewport(room.id);
+        const viewport = captureRoomViewport(room.id, channelId);
         try {
-            const result = await state.cloud.deleteMessage({ roomId: room.remoteId, messageId: message.id });
-            mergeMessages(room.id, [{ id: message.id, room_id: room.id, deleted_at: result?.deleted_at ?? new Date().toISOString() }]);
+            const result = await state.cloud.deleteMessage({ roomId: room.remoteId, channelId, messageId: message.id });
+            mergeMessages(room.id, [{ id: message.id, room_id: room.id, channel_id: channelId, deleted_at: result?.deleted_at ?? new Date().toISOString() }], false, channelId);
             renderView({ room: { viewport, scrollBehavior: 'preserve' } });
             setStatus(own ? 'Message removed.' : 'Message removed and recorded in moderation activity.');
         } catch (error) {
@@ -1131,29 +1461,30 @@
         }
     }
 
-    function storedMessage(roomId, messageId) {
-        return state.messagesByRoom.get(roomId)?.get(messageId) ?? null;
+    function storedMessage(roomId, channelId, messageId) {
+        return state.messagesByRoom.get(conversationKey(roomId, channelId))?.get(messageId) ?? null;
     }
 
     function reactionMessage() {
         const pending = state.reactingMessage;
-        return pending ? storedMessage(pending.roomId, pending.messageId) : null;
+        return pending ? storedMessage(pending.roomId, pending.channelId, pending.messageId) : null;
     }
 
-    function applyReactionSummary(roomId, messageId, summary) {
-        const message = storedMessage(roomId, messageId);
+    function applyReactionSummary(roomId, channelId, messageId, summary) {
+        const message = storedMessage(roomId, channelId, messageId);
         const incoming = mapReactionState(summary);
         if (!message || incoming === null) return false;
         message.reactionState = mergeReactionStates(message.reactionState, incoming);
-        void state.store?.saveMessages(messagesFor(roomId));
+        void state.store?.saveMessages(messagesFor(roomId, channelId), channelId);
         return true;
     }
 
-    function applyReactionEvent(roomId, event) {
+    function applyReactionEvent(roomId, channelId, event) {
         const messageId = event?.message_id;
         const emoji = event?.emoji;
         if (typeof messageId !== 'string' || !REACTION_OPTIONS.includes(emoji)) return false;
-        const message = storedMessage(roomId, messageId);
+        if (event?.channel_id && event.channel_id !== channelId) return false;
+        const message = storedMessage(roomId, channelId, messageId);
         if (!message) return false;
         const current = reactionFor(message, emoji);
         const incoming = {
@@ -1164,7 +1495,7 @@
         };
         if (current && reactionUpdatedAt(current.updatedAt) > reactionUpdatedAt(incoming.updatedAt)) return false;
         message.reactionState = mergeReactionStates(message.reactionState, [incoming]);
-        void state.store?.saveMessages(messagesFor(roomId));
+        void state.store?.saveMessages(messagesFor(roomId, channelId), channelId);
         return true;
     }
 
@@ -1187,8 +1518,9 @@
 
     function openReactionPicker(message) {
         const room = activeRoom();
-        if (!room || message.roomId !== room.id) return;
-        state.reactingMessage = { roomId: room.id, messageId: message.id };
+        const channel = activeChannel(room);
+        if (!room || channel?.archived || message.roomId !== room.id || message.channelId !== (channel?.id ?? null)) return;
+        state.reactingMessage = { roomId: room.id, channelId: channel?.id ?? null, messageId: message.id };
         dom.reactionError.textContent = '';
         renderReactionPicker();
         if (!dom.reactionDialog.open) dom.reactionDialog.showModal();
@@ -1201,20 +1533,23 @@
 
     async function setMessageReaction(message, emoji, active) {
         const room = activeRoom();
-        if (!room || message.roomId !== room.id || !REACTION_OPTIONS.includes(emoji)) return;
-        const current = storedMessage(room.id, message.id);
+        const channel = activeChannel(room);
+        const channelId = channel?.id ?? null;
+        if (!room || channel?.archived || message.roomId !== room.id || message.channelId !== channelId || !REACTION_OPTIONS.includes(emoji)) return;
+        const current = storedMessage(room.id, channelId, message.id);
         if (!current) return;
-        const viewport = captureRoomViewport(room.id);
+        const viewport = captureRoomViewport(room.id, channelId);
         const controls = Array.from(dom.reactionOptions.querySelectorAll('button'));
         controls.forEach((control) => { control.disabled = true; });
         try {
             const result = await state.cloud.setMessageReaction({
                 roomId: room.remoteId,
+                channelId,
                 messageId: current.id,
                 emoji,
                 active: Boolean(active)
             });
-            applyReactionSummary(room.id, current.id, result?.reactions ?? []);
+            applyReactionSummary(room.id, channelId, current.id, result?.reactions ?? []);
             renderView({ room: { viewport, scrollBehavior: 'preserve' } });
             if (dom.reactionDialog.open) renderReactionPicker();
         } catch (error) {
@@ -1272,6 +1607,8 @@
             await state.cloud?.heartbeat().catch(() => {});
             await loadInbox(true);
             if (!state.auth.userId) return;
+            const room = activeRoom();
+            if (room?.kind === 'community') await refreshRoomChannels(room, { quiet: true });
             if (state.route === 'inbox') renderAll(); else renderSidebar();
         };
         void ping();
@@ -1287,8 +1624,9 @@
         if (route !== 'room') {
             const room = activeRoom();
             if (room) {
-                stopTyping(room);
-                cancelRoomHistoryLoad(room.id);
+                const channel = activeChannel(room);
+                stopTyping(room, channel);
+                cancelRoomHistoryLoad(room.id, channel?.id ?? null);
                 state.roomLoadToken += 1;
             }
             await state.cloud?.unsubscribe().catch(() => {});
@@ -1303,19 +1641,29 @@
     }
 
     async function selectRoom(roomId) {
+        return selectChannel(roomId, null);
+    }
+
+    async function selectChannel(roomId, requestedChannelId = null) {
         const room = state.rooms.find((candidate) => candidate.id === roomId);
         if (!room) return;
         const previous = activeRoom();
-        if (previous && previous.id !== room.id) {
-            stopTyping(previous);
-            cancelRoomHistoryLoad(previous.id);
+        const previousChannel = activeChannel(previous);
+        const preferredChannelId = requestedChannelId ?? (previous?.id === room.id ? state.activeChannelId : null);
+        const channel = channelForRoom(room, preferredChannelId);
+        const nextChannelId = channel?.id ?? null;
+        if (previous && (previous.id !== room.id || previousChannel?.id !== nextChannelId)) {
+            stopTyping(previous, previousChannel);
+            cancelRoomHistoryLoad(previous.id, previousChannel?.id ?? null);
         }
         state.route = 'room';
         state.activeRoomId = room.id;
+        state.activeChannelId = nextChannelId;
+        void state.store?.saveActiveRoom(room.id, nextChannelId);
         closePeople(false);
         setMobileDrawer(false);
         renderAll();
-        await loadRoom(room);
+        await loadRoom(room, channel);
     }
 
     function roomHistoryCursorKey(cursor) {
@@ -1336,36 +1684,65 @@
         };
     }
 
-    function isCurrentRoomHistoryLoad(room, token, history) {
+    function isCurrentRoomHistoryLoad(room, channel, token, history) {
+        const channelId = channel?.id ?? null;
         return state.route === 'room'
             && state.activeRoomId === room.id
+            && state.activeChannelId === channelId
             && state.roomLoadToken === token
-            && state.cursorsByRoom.get(room.id) === history
+            && state.cursorsByRoom.get(conversationKey(room.id, channelId)) === history
             && !history.cancelled;
     }
 
-    function cancelRoomHistoryLoad(roomId) {
-        const history = state.cursorsByRoom.get(roomId);
+    function cancelRoomHistoryLoad(roomId, channelId = activeChannel()?.id ?? null) {
+        const history = state.cursorsByRoom.get(conversationKey(roomId, channelId));
         if (!history) return;
         history.cancelled = true;
         if (history.autoTimer) window.clearTimeout(history.autoTimer);
         history.autoTimer = null;
     }
 
-    function queueRoomHistoryLoad(room, token, delay = HISTORY_AUTOLOAD_DELAY_MS) {
-        const history = state.cursorsByRoom.get(room.id);
+    function clearRoomConversationState(roomId) {
+        const prefix = String(roomId ?? '') + '\u0000';
+        for (const [key, history] of state.cursorsByRoom) {
+            if (!String(key).startsWith(prefix)) continue;
+            history.cancelled = true;
+            if (history.autoTimer) window.clearTimeout(history.autoTimer);
+            state.cursorsByRoom.delete(key);
+        }
+        for (const map of [state.messagesByRoom, state.typingByRoom, state.draftsByRoom]) {
+            for (const key of map.keys()) {
+                if (String(key).startsWith(prefix)) map.delete(key);
+            }
+        }
+        for (const timers of [state.typingSendTimers, state.typingStopTimers]) {
+            for (const [key, timer] of timers) {
+                if (!String(key).startsWith(prefix)) continue;
+                window.clearTimeout(timer);
+                timers.delete(key);
+            }
+        }
+        for (const key of state.typingLastSentAt.keys()) {
+            if (String(key).startsWith(prefix)) state.typingLastSentAt.delete(key);
+        }
+    }
+
+    function queueRoomHistoryLoad(room, channel, token, delay = HISTORY_AUTOLOAD_DELAY_MS) {
+        const channelId = channel?.id ?? null;
+        const history = state.cursorsByRoom.get(conversationKey(room.id, channelId));
         if (!history?.next || history.loading || history.autoTimer || history.halted
-            || document.hidden || !isCurrentRoomHistoryLoad(room, token, history)) return;
+            || document.hidden || !isCurrentRoomHistoryLoad(room, channel, token, history)) return;
         history.autoTimer = window.setTimeout(() => {
             history.autoTimer = null;
-            void loadNextHistoryPage(room, token, true);
+            void loadNextHistoryPage(room, channel, token, true);
         }, delay);
     }
 
-    async function loadNextHistoryPage(room, token, automatic = false) {
-        const history = state.cursorsByRoom.get(room.id);
+    async function loadNextHistoryPage(room, channel, token, automatic = false) {
+        const channelId = channel?.id ?? null;
+        const history = state.cursorsByRoom.get(conversationKey(room.id, channelId));
         if (!history?.next || history.loading || history.halted
-            || !isCurrentRoomHistoryLoad(room, token, history)) return;
+            || !isCurrentRoomHistoryLoad(room, channel, token, history)) return;
         if (automatic && document.hidden) return;
 
         if (history.autoTimer) window.clearTimeout(history.autoTimer);
@@ -1373,7 +1750,7 @@
         history.loading = true;
         const before = history.next;
         const cursorKey = roomHistoryCursorKey(before);
-        const viewport = captureRoomViewport(room.id);
+        const viewport = captureRoomViewport(room.id, channelId);
         let pageLoaded = false;
         try {
             if (!cursorKey || history.seenCursors.has(cursorKey)) {
@@ -1381,8 +1758,8 @@
                 throw new Error('Room history cursor repeated before all messages could load. Reopen the room to retry.');
             }
             history.seenCursors.add(cursorKey);
-            const result = await state.cloud.listMessages(room.remoteId, before);
-            if (!isCurrentRoomHistoryLoad(room, token, history)) return;
+            const result = await state.cloud.listMessages(room.remoteId, before, channelId);
+            if (!isCurrentRoomHistoryLoad(room, channel, token, history)) return;
 
             const next = result?.next_cursor ?? null;
             const nextKey = roomHistoryCursorKey(next);
@@ -1392,7 +1769,7 @@
             }
 
             const page = Array.isArray(result?.messages) ? result.messages : [];
-            mergeMessages(room.id, page, true);
+            mergeMessages(room.id, page, true, channelId);
             history.loadedMessages += page.length;
             history.next = next;
             pageLoaded = true;
@@ -1406,48 +1783,73 @@
             else if (automatic) setStatus('Loading earlier messages… ' + history.loadedMessages + ' loaded');
         } catch (error) {
             if (!history.halted) history.seenCursors.delete(cursorKey);
-            if (isCurrentRoomHistoryLoad(room, token, history)) {
+            if (isCurrentRoomHistoryLoad(room, channel, token, history)) {
                 setStatus('Earlier messages could not be loaded. ' + errorMessage(error), true);
                 if (!pageLoaded) renderView({ room: { viewport, scrollBehavior: 'preserve', focusComposer: Boolean(viewport?.inputFocused) } });
             }
         } finally {
             history.loading = false;
-            if (history.next && !history.halted && isCurrentRoomHistoryLoad(room, token, history)) {
-                queueRoomHistoryLoad(room, token);
+            if (history.next && !history.halted && isCurrentRoomHistoryLoad(room, channel, token, history)) {
+                queueRoomHistoryLoad(room, channel, token);
             }
         }
     }
 
-    async function loadRoom(room) {
+    async function loadRoom(room, requestedChannel = activeChannel(room)) {
+        let channel = channelForRoom(room, requestedChannel?.id ?? state.activeChannelId);
+        const channelId = channel?.id ?? null;
+        const key = conversationKey(room.id, channelId);
+        state.activeChannelId = channelId;
         const token = ++state.roomLoadToken;
-        cancelRoomHistoryLoad(room.id);
-        setStatus('Loading room history…');
+        cancelRoomHistoryLoad(room.id, channelId);
+        setStatus('Loading ' + (channel ? '#' + channel.name : 'room') + ' history…');
         try {
-            await state.cloud.subscribeToRoom(room.remoteId, (event) => {
-                if (state.route !== 'room' || state.activeRoomId !== room.id) return;
-                const viewport = captureRoomViewport(room.id);
-                const incoming = mapMessage(event);
-                const wasKnown = Boolean(state.messagesByRoom.get(room.id)?.has(incoming.id));
-                mergeMessages(room.id, [event]);
+            const subscribe = channelId && typeof state.cloud.subscribeToChannel === 'function'
+                ? state.cloud.subscribeToChannel.bind(state.cloud)
+                : state.cloud.subscribeToRoom.bind(state.cloud);
+            const subscriptionArgs = channelId && typeof state.cloud.subscribeToChannel === 'function'
+                ? [room.remoteId, channelId]
+                : [room.remoteId];
+            await subscribe(...subscriptionArgs, (event) => {
+                if (state.route !== 'room' || state.activeRoomId !== room.id || state.activeChannelId !== channelId) return;
+                const viewport = captureRoomViewport(room.id, channelId);
+                const incoming = mapMessage(event, channelId);
+                const wasKnown = Boolean(state.messagesByRoom.get(key)?.has(incoming.id));
+                mergeMessages(room.id, [event], false, channelId);
                 renderView({ room: { viewport, scrollBehavior: viewport?.nearBottom ? 'bottom' : 'preserve' } });
                 if (event._relay_event_type === 'INSERT' && !wasKnown && incoming.authorUniqueId && incoming.authorUniqueId !== state.profile?.uniqueId) {
-                    announce(incoming.authorDisplayName + ' sent a new message in ' + room.name + '.');
+                    announce(incoming.authorDisplayName + ' sent a new message in ' + (channel ? '#' + channel.name : room.name) + '.');
                 }
                 if (event._relay_event_type === 'INSERT' && viewport?.nearBottom) scheduleRoomRead(room);
             }, (event) => {
-                if (state.route !== 'room' || state.activeRoomId !== room.id) return;
-                receiveTyping(room, event);
+                if (state.route !== 'room' || state.activeRoomId !== room.id || state.activeChannelId !== channelId) return;
+                receiveTyping(room, channel, event);
             }, (event) => {
-                if (state.route !== 'room' || state.activeRoomId !== room.id) return;
-                const viewport = captureRoomViewport(room.id);
-                if (!applyReactionEvent(room.id, event)) return;
+                if (state.route !== 'room' || state.activeRoomId !== room.id || state.activeChannelId !== channelId) return;
+                const viewport = captureRoomViewport(room.id, channelId);
+                if (!applyReactionEvent(room.id, channelId, event)) return;
                 renderView({ room: { viewport, scrollBehavior: 'preserve' } });
+            }, () => {
+                const currentRoom = state.rooms.find((candidate) => candidate.id === room.id);
+                if (currentRoom?.kind === 'community') void refreshRoomChannels(currentRoom, { quiet: true });
             });
-            const [result, membersResult] = await Promise.all([
-                state.cloud.listMessages(room.remoteId),
-                state.cloud.listRoomMembers(room.remoteId).catch(() => null)
+            const [result, membersResult, channelsResult] = await Promise.all([
+                state.cloud.listMessages(room.remoteId, null, channelId),
+                state.cloud.listRoomMembers(room.remoteId).catch(() => null),
+                room.kind === 'community'
+                    ? state.cloud.listChannels(room.remoteId, { includeArchived: true }).catch(() => null)
+                    : Promise.resolve(null)
             ]);
-            if (token !== state.roomLoadToken || state.activeRoomId !== room.id) return;
+            if (token !== state.roomLoadToken || state.activeRoomId !== room.id || state.activeChannelId !== channelId) return;
+            if (channelsResult?.channels) {
+                const currentRoom = replaceRoomChannels(room.id, channelsResult.channels);
+                const refreshedChannel = currentRoom ? channelForRoom(currentRoom, channelId) : null;
+                if (!channel?.archived && refreshedChannel?.archived) {
+                    await selectChannel(room.id, defaultChannelFor(currentRoom)?.id ?? null);
+                    return;
+                }
+                channel = refreshedChannel ?? channel;
+            }
             if (membersResult?.members) {
                 state.memberDirectoryByRoom.set(room.id, new Map(
                     membersResult.members
@@ -1456,15 +1858,16 @@
                 ));
             }
             const initialPage = Array.isArray(result?.messages) ? result.messages : [];
-            mergeMessages(room.id, initialPage);
+            mergeMessages(room.id, initialPage, false, channelId);
             const history = createRoomHistoryState(result?.next_cursor ?? null, token);
             history.loadedMessages = initialPage.length;
-            state.cursorsByRoom.set(room.id, history);
+            state.cursorsByRoom.set(key, history);
+            void state.store?.saveActiveRoom(room.id, channelId);
             renderAll({ room: { scrollBehavior: 'bottom' } });
             scheduleRoomRead(room, 0);
             if (history.next) {
                 setStatus('Loading earlier messages… ' + initialPage.length + ' loaded');
-                queueRoomHistoryLoad(room, token);
+                queueRoomHistoryLoad(room, channel, token);
             } else {
                 setStatus('');
             }
@@ -1475,13 +1878,13 @@
         }
     }
 
-    async function loadEarlierMessages(room) {
-        const history = state.cursorsByRoom.get(room.id);
+    async function loadEarlierMessages(room, channel = activeChannel(room)) {
+        const history = state.cursorsByRoom.get(conversationKey(room.id, channel?.id ?? null));
         if (!history?.next || history.loading || history.halted) return;
         if (history.autoTimer) window.clearTimeout(history.autoTimer);
         history.autoTimer = null;
         setStatus('Loading earlier messages…');
-        await loadNextHistoryPage(room, history.token, false);
+        await loadNextHistoryPage(room, channel, history.token, false);
     }
 
     async function loadFriends(quiet = false) {
@@ -1725,9 +2128,10 @@
         return element('article', { className: 'guide-card' }, [element('strong', { text: title }), element('p', { text: copy })]);
     }
 
-    function roomGuideSummary(room) {
-        const messages = messagesFor(room.id);
-        if (!messages.length) return 'No messages have been sent yet. Start the conversation and Relay Guide can provide a private room snapshot here.';
+    function roomGuideSummary(room, channel = activeChannel(room)) {
+        const messages = messagesFor(room.id, channel?.id ?? null);
+        const scopeName = room.kind === 'direct' ? 'this conversation' : '#' + (channel?.name ?? room.name);
+        if (!messages.length) return 'No messages have been sent in ' + scopeName + ' yet. Start the conversation and Relay Guide can provide a private channel snapshot here.';
         const participants = new Set(messages.map((message) => message.authorDisplayName).filter(Boolean));
         const stopWords = new Set(['about', 'after', 'again', 'also', 'and', 'are', 'been', 'but', 'can', 'for', 'from', 'have', 'into', 'just', 'not', 'that', 'the', 'their', 'then', 'they', 'this', 'with', 'your']);
         const counts = new Map();
@@ -1746,10 +2150,10 @@
         const room = activeRoom();
         dom.guideContent.replaceChildren();
         if (state.route === 'room' && room) {
-            dom.guideContent.append(guideCard('Room controls', 'Open People to view room members. Every member can inspect Room settings; hosts and moderators control changes and safety actions.'));
+            dom.guideContent.append(guideCard('Community controls', 'Open People to view community members. Every member can inspect settings; hosts and moderators control changes, channels, and safety actions.'));
             if (room.assistantEnabled) {
-                dom.guideContent.append(guideCard('Private room snapshot', roomGuideSummary(room)));
-                dom.guideContent.append(guideCard('How this works', 'This no-cost Relay Guide snapshot is computed in your browser from the room messages you can already see. It does not send the transcript to a third-party AI service.'));
+                dom.guideContent.append(guideCard('Private channel snapshot', roomGuideSummary(room)));
+                dom.guideContent.append(guideCard('How this works', 'This no-cost Relay Guide snapshot is computed in your browser from the selected channel messages you can already see. It does not send the transcript to a third-party AI service.'));
             } else {
                 dom.guideContent.append(guideCard('Room snapshots are off', 'A host or moderator can enable the AI assistant setting to make private, on-device room snapshots available in this room.'));
             }
@@ -2052,13 +2456,13 @@
         if (!window.confirm('Delete ' + room.name + ' for every member? The chat history will be retained for safety and review.')) return;
         try {
             await state.cloud.deleteRoom(room.remoteId);
-            stopTyping(room);
-            cancelRoomHistoryLoad(room.id);
+            stopTyping(room, activeChannel(room));
+            clearRoomConversationState(room.id);
             state.rooms = state.rooms.filter((candidate) => candidate.id !== room.id);
-            state.cursorsByRoom.delete(room.id);
             await state.store.removeRoom(room.id);
             dom.settingsDialog.close();
             state.activeRoomId = null;
+            state.activeChannelId = null;
             await selectRoute('home');
             setStatus('Room deleted for all members.');
         } catch (error) { dom.settingsError.textContent = errorMessage(error); }
@@ -2070,15 +2474,14 @@
         if (!window.confirm('Leave ' + room.name + '? You can rejoin a public room later, or a private room with its password.')) return;
         try {
             await state.cloud.leaveRoom(room.remoteId);
-            stopTyping(room);
-            cancelRoomHistoryLoad(room.id);
+            stopTyping(room, activeChannel(room));
+            clearRoomConversationState(room.id);
             state.rooms = state.rooms.filter((candidate) => candidate.id !== room.id);
-            state.messagesByRoom.delete(room.id);
-            state.cursorsByRoom.delete(room.id);
             state.moderationByRoom.delete(room.id);
             await state.store.removeRoom(room.id);
             dom.settingsDialog.close();
             state.activeRoomId = null;
+            state.activeChannelId = null;
             await selectRoute('home');
             setStatus('You left ' + room.name + '.');
         } catch (error) { dom.settingsError.textContent = errorMessage(error); }
@@ -2090,12 +2493,13 @@
         if (!window.confirm('Close ' + room.name + ' for every member? The chat history will be retained.')) return;
         try {
             await state.cloud.closeRoomAsPlatformAdmin({ roomId: room.remoteId, reason: normalizeText(dom.platformCloseReason.value) || null });
-            cancelRoomHistoryLoad(room.id);
+            stopTyping(room, activeChannel(room));
+            clearRoomConversationState(room.id);
             state.rooms = state.rooms.filter((candidate) => candidate.id !== room.id);
-            state.cursorsByRoom.delete(room.id);
             await state.store.removeRoom(room.id);
             dom.settingsDialog.close();
             state.activeRoomId = null;
+            state.activeChannelId = null;
             await selectRoute('home');
             setStatus('Room closed for all members.');
         } catch (error) { dom.settingsError.textContent = errorMessage(error); }
@@ -2256,6 +2660,17 @@
             { kind: 'page', mark: '⌁', title: 'Inbox', subtitle: 'Requests and activity', action: () => void selectRoute('inbox') },
             { kind: 'page', mark: '◌', title: 'Discover rooms', subtitle: 'Browse public rooms', action: () => void selectRoute('discover') },
             ...state.rooms.map((room) => ({ kind: 'room', mark: room.kind === 'direct' ? '@' : '#', title: room.name, subtitle: room.kind === 'direct' ? 'Direct conversation' : (room.accessMode === 'private' ? 'Private room' : 'Public room'), action: () => void selectRoom(room.id) })),
+            ...state.rooms
+                .filter((room) => room.kind === 'community')
+                .flatMap((room) => roomChannels(room)
+                    .filter((channel) => !channel.archived && !channel.isHidden)
+                    .map((channel) => ({
+                        kind: 'channel',
+                        mark: '#',
+                        title: channel.name,
+                        subtitle: room.name + ' · text channel',
+                        action: () => void selectChannel(room.id, channel.id)
+                    }))),
             ...state.friends.filter((friend) => friend.status === 'accepted').map((friend) => ({ kind: 'friend', mark: '@', title: friend.display_name, subtitle: friend.unique_id, action: () => void selectRoute('friends') }))
         ];
         return items.filter((item) => !normalized || (item.title + ' ' + item.subtitle).toLocaleLowerCase().includes(normalized.replace(/^[#@]/, '')));
@@ -2427,6 +2842,19 @@
         byId('close-direct-dialog').addEventListener('click', () => dom.directDialog.close());
         byId('cancel-direct-dialog').addEventListener('click', () => dom.directDialog.close());
         dom.directSearch.addEventListener('input', renderDirectPicker);
+        dom.channelForm.addEventListener('submit', (event) => { event.preventDefault(); void saveChannelDialog(); });
+        byId('close-channel-dialog').addEventListener('click', closeChannelDialog);
+        byId('cancel-channel-dialog').addEventListener('click', closeChannelDialog);
+        dom.channelArchiveAction.addEventListener('click', () => {
+            const target = state.channelDialog;
+            const room = state.rooms.find((candidate) => candidate.id === target?.roomId);
+            const channel = room?.channels?.find((candidate) => candidate.id === target?.channelId) ?? null;
+            if (room && channel) openChannelDialog(room, 'archive', channel);
+        });
+        dom.channelDialog.addEventListener('close', () => {
+            state.channelDialog = null;
+            dom.channelDialogError.textContent = '';
+        });
         dom.editMessageForm.addEventListener('submit', (event) => { event.preventDefault(); void saveMessageEdit(); });
         byId('close-edit-message-dialog').addEventListener('click', closeEditMessage);
         byId('cancel-edit-message-dialog').addEventListener('click', closeEditMessage);
@@ -2464,17 +2892,21 @@
         document.addEventListener('visibilitychange', () => {
             if (document.hidden) return;
             const room = activeRoom();
-            const history = room ? state.cursorsByRoom.get(room.id) : null;
+            const channel = activeChannel(room);
+            if (room?.kind === 'community') void refreshRoomChannels(room, { quiet: true });
+            const history = room ? state.cursorsByRoom.get(conversationKey(room.id, channel?.id ?? null)) : null;
             if (room && history?.next && !history.loading && !history.halted) {
-                queueRoomHistoryLoad(room, history.token, 0);
+                queueRoomHistoryLoad(room, channel, history.token, 0);
             }
         });
         window.addEventListener('online', () => {
             if (state.cloud) void state.cloud.initialize();
             const room = activeRoom();
-            const history = room ? state.cursorsByRoom.get(room.id) : null;
+            const channel = activeChannel(room);
+            if (room?.kind === 'community') void refreshRoomChannels(room, { quiet: true });
+            const history = room ? state.cursorsByRoom.get(conversationKey(room.id, channel?.id ?? null)) : null;
             if (room && history?.next && !history.loading && !history.halted) {
-                queueRoomHistoryLoad(room, history.token, 0);
+                queueRoomHistoryLoad(room, channel, history.token, 0);
             }
         });
         window.addEventListener('offline', () => setStatus('You are offline. Messages cannot be sent until Relay reconnects.', true));

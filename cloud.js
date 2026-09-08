@@ -25,6 +25,63 @@
         return typeof payload?.error === 'string' ? payload.error : fallback;
     }
 
+    function optionalChannelId(value) {
+        const channelId = typeof value === 'string' ? value.trim() : '';
+        return channelId || null;
+    }
+
+    function channelAwarePayload(payload, channelId = null) {
+        const source = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
+        const resolvedChannelId = optionalChannelId(source.channelId ?? channelId);
+        if (!resolvedChannelId) {
+            const { channelId: _channelId, ...withoutChannel } = source;
+            return withoutChannel;
+        }
+        return { ...source, channelId: resolvedChannelId };
+    }
+
+    function channelListArguments(before, channelId) {
+        // Existing callers use (roomId, before). New callers can either append
+        // channelId as the third argument or pass { before, channelId }.
+        if (before && typeof before === 'object' && !Array.isArray(before)
+            && (Object.hasOwn(before, 'channelId') || Object.hasOwn(before, 'before'))) {
+            return {
+                before: before.before ?? null,
+                channelId: optionalChannelId(before.channelId ?? channelId)
+            };
+        }
+        return { before: before ?? null, channelId: optionalChannelId(channelId) };
+    }
+
+    function safeRealtimeIdentifier(value, label) {
+        const identifier = String(value ?? '').trim();
+        // Room and channel ids are generated UUIDs. This conservative check
+        // keeps an adapter caller from changing the PostgREST filter grammar.
+        if (!/^[A-Za-z0-9_-]+$/.test(identifier)) {
+            throw new Error('A valid ' + label + ' ID is required for live updates.');
+        }
+        return identifier;
+    }
+
+    function safeReactionEvent(row, eventType) {
+        // Reactions intentionally travel over Realtime as an aggregate. Never
+        // forward a raw database row because it could expose a reactor's Auth
+        // user id if the database projection changes in the future.
+        const source = row && typeof row === 'object' ? row : {};
+        const event = {
+            message_id: typeof source.message_id === 'string' ? source.message_id : null,
+            room_id: typeof source.room_id === 'string' ? source.room_id : null,
+            emoji: typeof source.emoji === 'string' ? source.emoji : null,
+            reaction_count: Math.max(0, Number(source.reaction_count) || 0),
+            updated_at: typeof source.updated_at === 'string' ? source.updated_at : null,
+            _relay_event_type: eventType ?? 'INSERT'
+        };
+        if (typeof source.channel_id === 'string' && source.channel_id) {
+            event.channel_id = source.channel_id;
+        }
+        return event;
+    }
+
     function accountLinkingError(error) {
         if (MANUAL_LINKING_DISABLED.test(String(error?.message ?? error ?? ''))) {
             return new Error('Google account linking is not enabled yet. Turn on Manual Linking in Supabase Auth, then try again.');
@@ -80,6 +137,7 @@
         #client = null;
         #channel = null;
         #typingChannel = null;
+        #typingScope = null;
         #authSubscription = null;
         #authListeners = new Set();
         #session = null;
@@ -372,10 +430,34 @@
             return this.request('list_public_rooms', { query });
         }
 
-        listMessages(roomId, before = null) {
+        listChannels(roomId, options = {}) {
+            const includeArchived = typeof options === 'boolean'
+                ? options
+                : Boolean(options?.includeArchived);
+            return this.request('list_channels', {
+                roomId,
+                ...(includeArchived ? { includeArchived: true } : {})
+            });
+        }
+
+        createChannel(payload) {
+            return this.request('create_channel', payload);
+        }
+
+        updateChannel(payload) {
+            return this.request('update_channel', payload);
+        }
+
+        archiveChannel(payload) {
+            return this.request('archive_channel', payload);
+        }
+
+        listMessages(roomId, before = null, channelId = null) {
+            const options = channelListArguments(before, channelId);
             return this.request('list_messages', {
                 roomId,
-                ...(before ? { before } : {})
+                ...(options.before ? { before: options.before } : {}),
+                ...(options.channelId ? { channelId: options.channelId } : {})
             });
         }
 
@@ -383,12 +465,12 @@
             return this.request('list_inbox');
         }
 
-        markRoomRead(roomId) {
-            return this.request('mark_room_read', { roomId });
+        markRoomRead(roomId, channelId = null) {
+            return this.request('mark_room_read', channelAwarePayload({ roomId }, channelId));
         }
 
-        sendMessage(payload) {
-            return this.request('send_message', payload);
+        sendMessage(payload, channelId = null) {
+            return this.request('send_message', channelAwarePayload(payload, channelId));
         }
 
         listRoomMembers(roomId) {
@@ -487,16 +569,16 @@
             return this.request('delete_room', { roomId });
         }
 
-        editMessage(payload) {
-            return this.request('edit_message', payload);
+        editMessage(payload, channelId = null) {
+            return this.request('edit_message', channelAwarePayload(payload, channelId));
         }
 
-        deleteMessage(payload) {
-            return this.request('delete_message', payload);
+        deleteMessage(payload, channelId = null) {
+            return this.request('delete_message', channelAwarePayload(payload, channelId));
         }
 
-        setMessageReaction(payload) {
-            return this.request('set_message_reaction', payload);
+        setMessageReaction(payload, channelId = null) {
+            return this.request('set_message_reaction', channelAwarePayload(payload, channelId));
         }
 
         async #waitForChannel(channel, failureLabel) {
@@ -522,50 +604,120 @@
             });
         }
 
-        async #subscribeToTyping(roomId, onTyping) {
-            if (typeof onTyping !== 'function') return;
+        #typingTopic(roomId, channelId = null) {
+            // Keep the established room topic until the Realtime authorization
+            // policy can evolve separately. Channel-aware listeners include a
+            // channel_id in the ephemeral payload and filter it locally.
+            void channelId;
+            return 'relay:room:' + roomId + ':typing';
+        }
+
+        async #subscribeToTyping(roomId, channelId, onTyping, onChannelLifecycle) {
+            if (typeof onTyping !== 'function' && typeof onChannelLifecycle !== 'function') return;
             const client = this.#createClient();
             const channel = client
-                .channel('relay:room:' + roomId + ':typing', { config: { private: true } })
+                .channel(this.#typingTopic(roomId, channelId), { config: { private: true } })
                 .on('broadcast', { event: 'typing' }, (payload) => {
+                    if (typeof onTyping !== 'function') return;
                     try {
-                        onTyping(payload?.payload ?? {});
+                        const typingPayload = payload?.payload ?? {};
+                        if (channelId && optionalChannelId(typingPayload.channel_id) !== channelId) return;
+                        onTyping(typingPayload);
                     } catch (error) {
                         console.error('Relay typing listener failed', error);
                     }
+                })
+                .on('broadcast', { event: 'channel_lifecycle' }, (payload) => {
+                    if (typeof onChannelLifecycle !== 'function') return;
+                    try {
+                        const lifecyclePayload = payload?.payload ?? {};
+                        if (String(lifecyclePayload.room_id ?? roomId) !== String(roomId)) return;
+                        // The payload is only an invalidation hint. Never trust
+                        // browser-broadcast channel metadata; the UI re-fetches
+                        // the sanitized server list before it renders anything.
+                        onChannelLifecycle(lifecyclePayload);
+                    } catch (error) {
+                        console.error('Relay channel lifecycle listener failed', error);
+                    }
                 });
             this.#typingChannel = channel;
+            this.#typingScope = {
+                roomId: String(roomId),
+                channelId: optionalChannelId(channelId)
+            };
             try {
                 await this.#waitForChannel(channel, 'Live typing updates');
             } catch (error) {
                 if (this.#typingChannel === channel) this.#typingChannel = null;
+                if (this.#typingScope?.roomId === String(roomId)
+                    && this.#typingScope?.channelId === optionalChannelId(channelId)) {
+                    this.#typingScope = null;
+                }
                 await client.removeChannel(channel).catch(() => {});
                 throw error;
             }
         }
 
-        async publishTyping(roomId, payload) {
+        async publishTyping(roomId, payload, channelId = null) {
             const channel = this.#typingChannel;
-            if (!channel || !roomId || !payload || typeof payload !== 'object') return false;
-            const result = await channel.send({ type: 'broadcast', event: 'typing', payload });
+            const scope = this.#typingScope;
+            const requestedChannelId = optionalChannelId(channelId);
+            if (!channel || !scope || !roomId || !payload || typeof payload !== 'object') return false;
+            if (scope.roomId !== String(roomId)) return false;
+            if (requestedChannelId && requestedChannelId !== scope.channelId) return false;
+            const typingPayload = scope.channelId
+                ? { ...payload, channel_id: scope.channelId }
+                : { ...payload };
+            const result = await channel.send({ type: 'broadcast', event: 'typing', payload: typingPayload });
             return result === 'ok';
         }
 
-        async subscribeToRoom(roomId, onMessage, onTyping, onReaction) {
+        async publishChannelTyping(roomId, channelId, payload) {
+            return this.publishTyping(roomId, payload, channelId);
+        }
+
+        async publishChannelLifecycle(roomId, payload = {}) {
+            const channel = this.#typingChannel;
+            const scope = this.#typingScope;
+            if (!channel || !scope || !roomId || !payload || typeof payload !== 'object') return false;
+            if (scope.roomId !== String(roomId)) return false;
+            const result = await channel.send({
+                type: 'broadcast',
+                event: 'channel_lifecycle',
+                payload: { room_id: String(roomId), ...payload }
+            });
+            return result === 'ok';
+        }
+
+        async #subscribeToScope(roomId, channelId, onMessage, onTyping, onReaction, onChannelLifecycle) {
             const client = this.#createClient();
             if (typeof onMessage !== 'function') throw new Error('A room message listener is required.');
             await this.unsubscribe();
+            const messageTable = channelId ? 'channel_message_events' : 'message_events';
+            const reactionTable = channelId ? 'channel_message_reaction_events' : 'message_reaction_events';
+            const filter = channelId
+                ? 'channel_id=eq.' + channelId
+                : 'room_id=eq.' + roomId;
+            const belongsToScope = (row) => {
+                if (!row || typeof row !== 'object') return false;
+                if (String(row.room_id ?? '') !== String(roomId)) return false;
+                return !channelId || String(row.channel_id ?? '') === String(channelId);
+            };
             const channel = client
-                .channel('room:' + roomId + ':messages')
+                .channel(channelId
+                    ? 'channel:' + roomId + ':' + channelId + ':messages'
+                    : 'room:' + roomId + ':messages')
                 .on('postgres_changes', {
                     event: '*',
                     schema: 'public',
-                    table: 'message_events',
-                    filter: 'room_id=eq.' + roomId
+                    table: messageTable,
+                    filter
                 }, (payload) => {
                     try {
+                        const row = payload.eventType === 'DELETE' ? payload.old : payload.new;
+                        if (!belongsToScope(row)) return;
                         onMessage({
-                            ...(payload.new ?? {}),
+                            ...(row ?? {}),
                             _relay_event_type: payload.eventType ?? 'INSERT'
                         });
                     } catch (error) {
@@ -575,35 +727,45 @@
                 .on('postgres_changes', {
                     event: '*',
                     schema: 'public',
-                    table: 'message_reaction_events',
-                    filter: 'room_id=eq.' + roomId
+                    table: reactionTable,
+                    filter
                 }, (payload) => {
                     if (typeof onReaction !== 'function') return;
                     try {
                         const row = payload.eventType === 'DELETE' ? payload.old : payload.new;
-                        onReaction({
-                            ...(row ?? {}),
-                            _relay_event_type: payload.eventType ?? 'INSERT'
-                        });
+                        if (!belongsToScope(row)) return;
+                        onReaction(safeReactionEvent(row, payload.eventType ?? 'INSERT'));
                     } catch (error) {
                         console.error('Cloud room reaction listener failed', error);
                     }
                 });
             this.#channel = channel;
             try {
-                await this.#waitForChannel(channel, 'Live room updates');
+                await this.#waitForChannel(channel, 'Live ' + (channelId ? 'channel' : 'room') + ' updates');
             } catch (error) {
                 if (this.#channel === channel) this.#channel = null;
                 await client.removeChannel(channel).catch(() => {});
                 throw error;
             }
             try {
-                await this.#subscribeToTyping(roomId, onTyping);
+                await this.#subscribeToTyping(roomId, channelId, onTyping, onChannelLifecycle);
             } catch (error) {
                 // Typing indicators are optional and should never block message
                 // history or live message delivery when Realtime is unavailable.
-                console.warn('Live typing is unavailable for this room', error);
+                console.warn('Live typing is unavailable for this ' + (channelId ? 'channel' : 'room'), error);
             }
+        }
+
+        async subscribeToRoom(roomId, onMessage, onTyping, onReaction, onChannelLifecycle) {
+            // Legacy room-scoped subscriptions remain available for the current
+            // UI. Channel-aware UI should call subscribeToChannel instead.
+            return this.#subscribeToScope(roomId, null, onMessage, onTyping, onReaction, onChannelLifecycle);
+        }
+
+        async subscribeToChannel(roomId, channelId, onMessage, onTyping, onReaction, onChannelLifecycle) {
+            const safeRoomId = safeRealtimeIdentifier(roomId, 'room');
+            const safeChannelId = safeRealtimeIdentifier(channelId, 'channel');
+            return this.#subscribeToScope(safeRoomId, safeChannelId, onMessage, onTyping, onReaction, onChannelLifecycle);
         }
 
         async unsubscribe() {
@@ -611,6 +773,7 @@
             const channels = [this.#channel, this.#typingChannel].filter(Boolean);
             this.#channel = null;
             this.#typingChannel = null;
+            this.#typingScope = null;
             await Promise.all(channels.map((channel) => this.#client.removeChannel(channel).catch(() => {})));
         }
 

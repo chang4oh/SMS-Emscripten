@@ -159,6 +159,25 @@ kbd { border: 1px solid rgba(211, 220, 255, .17); border-radius: 4px; padding: 1
 .relay-room-item .room-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: .83rem; }
 .relay-room-item .room-lock { margin-left: auto; color: var(--relay-faint); font-size: .72rem; }
 .relay-room-item .room-unread { display: grid; place-items: center; min-width: 17px; height: 17px; margin-left: auto; border-radius: 9px; padding: 0 4px; color: white; background: var(--relay-red); font-size: .57rem; font-weight: 850; line-height: 1; }
+.room-channel-list { display: grid; gap: 1px; margin: -1px 0 5px 20px; padding: 5px 0 3px 8px; border-left: 1px solid rgba(145, 151, 187, .16); }
+.room-channel-heading { display: flex; align-items: center; justify-content: space-between; min-height: 34px; padding: 0 4px 0 7px; color: var(--relay-faint); font-size: .61rem; font-weight: 800; letter-spacing: .08em; }
+.channel-add-button, .channel-manage-button { width: 34px; height: 34px; border-radius: 9px; font-size: .9rem; }
+.room-channel-row { display: flex; align-items: center; gap: 1px; min-width: 0; }
+.relay-channel-item { min-width: 0; flex: 1; min-height: 34px; overflow: hidden; border: 0; border-radius: 8px; padding: 0 8px; color: var(--relay-muted); background: transparent; font-size: .78rem; font-weight: 650; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.relay-channel-item:hover, .relay-channel-item.is-active { color: var(--relay-text); background: rgba(119, 121, 255, .14); }
+.relay-channel-item.is-active { box-shadow: inset 2px 0 0 var(--relay-teal); }
+.relay-channel-item.is-archived { color: var(--relay-faint); font-style: italic; }
+.relay-channel-item.is-archived:hover, .relay-channel-item.is-archived.is-active { color: var(--relay-muted); background: rgba(255,255,255,.045); }
+.room-channel-row .channel-manage-button { flex: 0 0 auto; opacity: .65; }
+.room-channel-row:hover .channel-manage-button, .room-channel-row:focus-within .channel-manage-button { opacity: 1; }
+.archived-channel-list { display: grid; gap: 1px; margin: 4px 0 1px; }
+.archived-channel-list summary { display: flex; align-items: center; min-height: 32px; border-radius: 8px; padding: 0 7px; color: var(--relay-faint); cursor: pointer; font-size: .62rem; font-weight: 800; letter-spacing: .07em; list-style: none; }
+.archived-channel-list summary::-webkit-details-marker { display: none; }
+.archived-channel-list summary::before { content: '›'; width: 15px; color: var(--relay-muted); font-size: .95rem; line-height: 1; transition: transform .16s ease; }
+.archived-channel-list[open] summary::before { transform: rotate(90deg); }
+.archived-channel-list summary:hover, .archived-channel-list summary:focus-visible { color: var(--relay-muted); background: rgba(255,255,255,.04); outline: none; }
+.archived-channel-notice { margin: 0 16px 13px; border: 1px solid rgba(222, 178, 85, .26); border-radius: 10px; padding: 10px 12px; color: #e6cf94; background: rgba(222, 178, 85, .08); font-size: .76rem; line-height: 1.45; }
+.channel-archive-copy { margin: 1px 0 8px; border-left: 2px solid rgba(239, 109, 121, .7); padding: 8px 11px; color: #f2bdc4; background: rgba(239, 109, 121, .08); font-size: .78rem; line-height: 1.48; }
 .sidebar-empty { margin: 7px 8px; color: var(--relay-faint); font-size: .72rem; line-height: 1.45; }
 .sidebar-user { display: flex; align-items: center; gap: 3px; min-height: 58px; padding: 8px; border-top: 1px solid var(--relay-line); background: #141720; }
 .profile-summary { min-width: 0; flex: 1; display: flex; align-items: center; gap: 8px; border: 0; border-radius: 9px; padding: 5px; color: var(--relay-text); background: transparent; text-align: left; }
@@ -242,6 +261,7 @@ kbd { border: 1px solid rgba(211, 220, 255, .17); border-radius: 4px; padding: 1
 .reaction-chip { min-height: 25px; border: 1px solid var(--relay-line-strong); border-radius: 8px; padding: 2px 7px; color: var(--relay-muted); background: rgba(255,255,255,.035); font-size: .7rem; font-weight: 760; line-height: 1.2; }
 .reaction-chip:hover, .reaction-chip:focus-visible { border-color: rgba(150,152,255,.66); color: var(--relay-text); background: rgba(119,121,255,.16); }
 .reaction-chip.is-mine { border-color: rgba(66,216,178,.52); color: #d9fff4; background: rgba(66,216,178,.12); }
+.reaction-chip.is-disabled { cursor: default; opacity: .82; }
 .reaction-options { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-top: 2px; }
 .reaction-picker-button { min-height: 54px; border: 1px solid var(--relay-line-strong); border-radius: 12px; color: var(--relay-text); background: rgba(255,255,255,.035); font-size: 1.38rem; transition: border-color .15s ease, background .15s ease, transform .15s ease; }
 .reaction-picker-button:hover, .reaction-picker-button:focus-visible { border-color: rgba(150,152,255,.7); background: rgba(119,121,255,.16); transform: translateY(-1px); }
@@ -379,12 +399,17 @@ kbd { border: 1px solid rgba(211, 220, 255, .17); border-radius: 4px; padding: 1
         bottom: 0;
         left: 0;
         display: flex;
-        width: min(336px, 88vw);
+        width: min(430px, 100vw);
         box-shadow: var(--relay-shadow);
     }
     .mobile-drawer-scrim { position: fixed; z-index: 21; inset: 0; border: 0; background: rgba(4, 6, 12, .58); }
     .relay-shell.mobile-drawer-open .mobile-drawer-scrim:not([hidden]) { display: block; }
     .sidebar-mobile-close { display: inline-grid; }
+    .room-channel-list { margin-left: 22px; padding-top: 7px; padding-bottom: 6px; }
+    .relay-channel-item { min-height: 42px; font-size: .84rem; }
+    .room-channel-heading { min-height: 42px; }
+    .channel-add-button, .channel-manage-button { width: 42px; height: 42px; }
+    .archived-channel-list summary { min-height: 42px; }
 
     .relay-main {
         height: calc(100dvh - 68px - env(safe-area-inset-bottom));
@@ -470,6 +495,7 @@ kbd { border: 1px solid rgba(211, 220, 255, .17); border-radius: 4px; padding: 1
     .message-welcome { padding: 0 13px; }
     .typing-indicator { margin-right: 12px; margin-left: 12px; }
     .relay-composer { margin-right: 9px; margin-left: 9px; }
+    .archived-channel-notice { margin-right: 10px; margin-left: 10px; }
 }
 
 @media (max-width: 390px) {
