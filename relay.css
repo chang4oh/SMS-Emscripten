@@ -46,14 +46,18 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 
 .relay-auth {
-    min-height: 100vh;
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
     isolation: isolate;
     display: grid;
     align-items: center;
     justify-items: center;
     padding: 48px 24px 66px;
     box-sizing: border-box;
-    overflow: auto;
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
     color: var(--relay-text);
     background:
         radial-gradient(circle at 13% 84%, rgba(58, 218, 182, .14), transparent 28rem),
@@ -391,8 +395,12 @@ kbd { border: 1px solid rgba(211, 220, 255, .17); border-radius: 4px; padding: 1
 }
 
 @media (max-width: 760px) {
-    body { overflow: auto; }
-    .relay-auth { padding: 80px 16px 62px; }
+    .relay-auth {
+        padding-top: max(80px, calc(env(safe-area-inset-top) + 64px));
+        padding-right: 16px;
+        padding-bottom: max(62px, calc(env(safe-area-inset-bottom) + 46px));
+        padding-left: 16px;
+    }
     .relay-auth-brand { top: 20px; left: 20px; }
     .auth-card { padding: 25px 20px; border-radius: 20px; }
     .relay-auth-footer { bottom: 17px; }
@@ -487,6 +495,13 @@ kbd { border: 1px solid rgba(211, 220, 255, .17); border-radius: 4px; padding: 1
     .content-row-actions { max-width: 48%; }
     .profile-fact { align-items: flex-start; flex-direction: column; }
     .profile-fact strong { text-align: left; }
+}
+
+/* A registration form has more controls than sign-in.  On short laptop
+   windows, keep its first field beneath the brand and scroll inside the
+   auth surface instead of centering part of the form above the viewport. */
+@media (max-height: 760px) and (min-width: 761px) {
+    .relay-auth:has(#auth-sign-up-form:not([hidden])) { align-items: start; }
 }
 
 @media (max-width: 520px) {
