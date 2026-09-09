@@ -169,6 +169,7 @@ kbd { border: 1px solid rgba(211, 220, 255, .17); border-radius: 4px; padding: 1
 .relay-channel-item.is-archived { color: var(--relay-faint); font-style: italic; }
 .relay-channel-item.is-archived:hover, .relay-channel-item.is-archived.is-active { color: var(--relay-muted); background: rgba(255,255,255,.045); }
 .room-channel-row .channel-manage-button { flex: 0 0 auto; opacity: .65; }
+.room-channel-row .channel-unread { display: grid; flex: 0 0 auto; place-items: center; min-width: 17px; height: 17px; border-radius: 9px; padding: 0 4px; color: white; background: var(--relay-red); font-size: .57rem; font-weight: 850; line-height: 1; }
 .room-channel-row:hover .channel-manage-button, .room-channel-row:focus-within .channel-manage-button { opacity: 1; }
 .archived-channel-list { display: grid; gap: 1px; margin: 4px 0 1px; }
 .archived-channel-list summary { display: flex; align-items: center; min-height: 32px; border-radius: 8px; padding: 0 7px; color: var(--relay-faint); cursor: pointer; font-size: .62rem; font-weight: 800; letter-spacing: .07em; list-style: none; }

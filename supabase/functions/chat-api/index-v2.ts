@@ -1205,17 +1205,43 @@ async function listMessages(user: User, payload: Payload) {
 }
 
 async function listInbox(user: User) {
-  const { data, error } = await admin.rpc('room_inbox_summary', {
+  const { data, error } = await admin.rpc('channel_inbox_summary', {
     p_user_id: user.id,
   });
   if (error) throw new RequestError(500, 'Could not load your inbox activity.');
 
-  return {
-    rooms: (data ?? []).map((row: Row) => ({
+  // Keep the per-channel records authoritative. The room-level aggregate is
+  // retained temporarily so an older deployed browser can still render one
+  // badge per room while newer clients can show the channel that needs them.
+  const channels = (data ?? [])
+    .filter((row: Row) => typeof row.room_id === 'string' && typeof row.channel_id === 'string')
+    .map((row: Row) => ({
       room_id: row.room_id,
+      channel_id: row.channel_id,
       unread_count: Math.max(0, Number(row.unread_count) || 0),
       last_message_at: typeof row.last_message_at === 'string' ? row.last_message_at : null,
-    })),
+    }));
+  const roomsById = new Map<string, {
+    room_id: string;
+    unread_count: number;
+    last_message_at: string | null;
+  }>();
+  for (const entry of channels) {
+    const room = roomsById.get(entry.room_id) ?? {
+      room_id: entry.room_id,
+      unread_count: 0,
+      last_message_at: null,
+    };
+    room.unread_count += entry.unread_count;
+    if (!room.last_message_at || (entry.last_message_at && entry.last_message_at > room.last_message_at)) {
+      room.last_message_at = entry.last_message_at;
+    }
+    roomsById.set(entry.room_id, room);
+  }
+
+  return {
+    channels,
+    rooms: Array.from(roomsById.values()),
   };
 }
 
@@ -1223,13 +1249,28 @@ async function markRoomRead(user: User, payload: Payload) {
   const roomId = requiredUuid(payload.roomId, 'Room');
   await activeMembership(roomId, user.id);
   await ensureNotBanned(roomId, user.id);
-  await availableRoomById(roomId);
-  const { error } = await admin.rpc('mark_room_read', {
+  const room = await availableRoomById(roomId);
+  // Older browser tabs predate channel IDs and still mean "this whole room is
+  // read". Preserve that contract while new clients send an explicit channel
+  // ID and advance only the conversation they actually opened.
+  if (payload.channelId === undefined || payload.channelId === null || payload.channelId === '') {
+    const { error } = await admin.rpc('mark_room_read', {
+      p_user_id: user.id,
+      p_room_id: roomId,
+    });
+    if (error) throw new RequestError(500, 'Could not update the room read state.');
+    return { marked: true };
+  }
+  // Archived channels remain readable history, so opening one can safely mark
+  // its existing activity as read.
+  const channel = await channelForRoom(room, payload.channelId, true);
+  const { error } = await admin.rpc('mark_channel_read', {
     p_user_id: user.id,
     p_room_id: roomId,
+    p_channel_id: channel.id,
   });
-  if (error) throw new RequestError(500, 'Could not update the room read state.');
-  return { marked: true };
+  if (error) throw new RequestError(500, 'Could not update the channel read state.');
+  return { marked: true, channel_id: channel.id };
 }
 
 async function sendMessage(user: User, payload: Payload) {

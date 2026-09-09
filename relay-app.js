@@ -48,7 +48,7 @@
         activeChannelId: null,
         route: 'home',
         friends: [],
-        inboxByRoom: new Map(),
+        inboxByChannel: new Map(),
         inboxLoadToken: 0,
         publicRooms: [],
         serviceStatus: null,
@@ -69,7 +69,7 @@
         typingSendTimers: new Map(),
         typingStopTimers: new Map(),
         typingLastSentAt: new Map(),
-        roomReadTimers: new Map(),
+        channelReadTimers: new Map(),
         draftsByRoom: new Map(),
         moderationByRoom: new Map(),
         editingMessage: null,
@@ -169,7 +169,7 @@
         state.activeRoomId = null;
         state.activeChannelId = null;
         state.friends = [];
-        state.inboxByRoom.clear();
+        state.inboxByChannel.clear();
         state.inboxLoadToken += 1;
         state.publicRooms = [];
         state.serviceStatus = null;
@@ -186,8 +186,8 @@
         state.typingSendTimers.clear();
         state.typingStopTimers.clear();
         state.typingLastSentAt.clear();
-        for (const timer of state.roomReadTimers.values()) window.clearTimeout(timer);
-        state.roomReadTimers.clear();
+        for (const timer of state.channelReadTimers.values()) window.clearTimeout(timer);
+        state.channelReadTimers.clear();
         state.draftsByRoom.clear();
         state.moderationByRoom.clear();
         state.editingMessage = null;
@@ -515,12 +515,33 @@
         return state.friends.filter((friend) => friend.status === 'pending' && friend.direction === 'incoming').length;
     }
 
-    function inboxEntryFor(room) {
-        return state.inboxByRoom.get(room.remoteId) ?? { unreadCount: 0, lastMessageAt: null };
+    // Inbox state follows the actual conversation boundary: every community
+    // channel gets its own read marker, while a direct message has its one
+    // hidden default channel. This prevents opening #general from clearing
+    // unread work in #project-notes.
+    function inboxEntryFor(room, channel = activeChannel(room)) {
+        const channelId = channel?.id ?? defaultChannelFor(room)?.id ?? null;
+        return state.inboxByChannel.get(conversationKey(room?.remoteId, channelId))
+            ?? { unreadCount: 0, lastMessageAt: null };
+    }
+
+    function roomUnreadCount(room) {
+        return roomChannels(room).reduce((total, channel) => (
+            total + Math.max(0, Number(inboxEntryFor(room, channel).unreadCount) || 0)
+        ), 0);
+    }
+
+    function roomLastMessageAt(room) {
+        return roomChannels(room).reduce((latest, channel) => {
+            const activity = inboxEntryFor(room, channel).lastMessageAt;
+            return !latest || (activity && roomActivityTime({ lastMessageAt: activity }) > roomActivityTime({ lastMessageAt: latest }))
+                ? activity
+                : latest;
+        }, null);
     }
 
     function unreadMessageCount() {
-        return Array.from(state.inboxByRoom.values())
+        return Array.from(state.inboxByChannel.values())
             .reduce((total, entry) => total + Math.max(0, Number(entry?.unreadCount) || 0), 0);
     }
 
@@ -575,7 +596,7 @@
     // Preserve the composed room label while avoiding string HTML for room
     // names supplied by members.
     function roomButton(room, glyph) {
-        const unread = Math.max(0, Number(inboxEntryFor(room).unreadCount) || 0);
+        const unread = roomUnreadCount(room);
         const unreadLabel = unread ? ', ' + unread + ' unread message' + (unread === 1 ? '' : 's') : '';
         const accessLabel = room.kind !== 'direct' && room.accessMode === 'private' ? 'private room, ' : '';
         const active = state.route === 'room' && room.id === state.activeRoomId;
@@ -598,15 +619,18 @@
         const isActive = channel.id === activeChannel(room)?.id;
         const row = element('div', { className: 'room-channel-row' + (archived ? ' is-archived' : '') });
         const label = '# ' + channel.name + (archived ? ' · archived' : '');
+        const unread = Math.max(0, Number(inboxEntryFor(room, channel).unreadCount) || 0);
         const control = element('button', {
             type: 'button',
             className: 'relay-channel-item' + (isActive ? ' is-active' : '') + (archived ? ' is-archived' : ''),
             text: label,
             'aria-current': isActive ? 'page' : null,
-            ariaLabel: 'Open ' + (archived ? 'archived ' : '') + 'channel ' + channel.name,
+            ariaLabel: 'Open ' + (archived ? 'archived ' : '') + 'channel ' + channel.name
+                + (unread ? ', ' + unread + ' unread message' + (unread === 1 ? '' : 's') : ''),
             onClick: () => void selectChannel(room.id, channel.id)
         });
         row.append(control);
+        if (unread) row.append(element('b', { className: 'room-unread channel-unread', text: unread > 99 ? '99+' : String(unread), 'aria-hidden': 'true' }));
         if (!archived && roomCapabilities(room).can_manage_channels) {
             row.append(button('⋯', 'bare-icon channel-manage-button', () => openChannelDialog(room, 'rename', channel), {
                 ariaLabel: 'Manage channel ' + channel.name,
@@ -901,33 +925,40 @@
 
     function renderInboxView() {
         const page = element('section', { className: 'relay-page' });
-        page.append(element('h2', { text: 'Inbox' }), element('p', { className: 'relay-page-lede', text: 'Keep up with friend requests, unread messages, and recent conversations in one place.' }));
+        page.append(element('h2', { text: 'Inbox' }), element('p', { className: 'relay-page-lede', text: 'Keep up with friend requests, unread messages, and recent channel activity in one place.' }));
         const list = element('div', { className: 'content-list' });
         const requests = state.friends.filter((friend) => friend.status === 'pending' && friend.direction === 'incoming');
         if (requests.length) list.append(element('p', { className: 'section-kicker', text: 'FRIEND REQUESTS' }));
         for (const friend of requests) list.append(friendRow(friend));
-        const recentRooms = state.rooms
-            .map((room) => ({ room, ...inboxEntryFor(room) }))
-            .sort((left, right) => roomActivityTime(right.room) - roomActivityTime(left.room))
-            .slice(0, 8);
-        if (recentRooms.length) {
-            list.append(element('p', { className: 'section-kicker inbox-section-kicker', text: 'ROOM ACTIVITY' }));
-            for (const entry of recentRooms) {
-                const room = entry.room;
+        const recentConversations = state.rooms
+            .flatMap((room) => roomChannels(room).map((channel) => ({ room, channel, ...inboxEntryFor(room, channel) })))
+            .filter((entry) => entry.lastMessageAt || Math.max(0, Number(entry.unreadCount) || 0) > 0)
+            .sort((left, right) => roomActivityTime({ lastMessageAt: right.lastMessageAt }) - roomActivityTime({ lastMessageAt: left.lastMessageAt }))
+            .slice(0, 12);
+        if (recentConversations.length) {
+            list.append(element('p', { className: 'section-kicker inbox-section-kicker', text: 'CHANNEL ACTIVITY' }));
+            for (const entry of recentConversations) {
+                const { room, channel } = entry;
                 const unread = Math.max(0, Number(entry.unreadCount) || 0);
-                const activityAt = entry.lastMessageAt ?? room.updatedAt;
+                const activityAt = entry.lastMessageAt;
                 const row = element('article', { className: 'content-row' });
                 row.append(element('span', { className: 'content-row-avatar', text: room.kind === 'direct' ? '@' : '#' }));
                 const copy = element('div', { className: 'content-row-copy' });
+                const conversationName = room.kind === 'direct'
+                    ? room.name
+                    : room.name + ' · #' + (channel.name ?? 'general');
+                const conversationType = room.kind === 'direct'
+                    ? 'Direct conversation'
+                    : ((channel.archived ? 'Archived ' : '') + 'text channel');
                 copy.append(
-                    element('strong', { text: room.name }),
-                    element('small', { text: (unread ? unread + ' unread · ' : '') + (room.kind === 'direct' ? 'Direct conversation' : (room.accessMode === 'private' ? 'Private room' : 'Public room')) + ' · active ' + formatDate(activityAt, { dateStyle: 'medium', timeStyle: 'short' }) })
+                    element('strong', { text: conversationName }),
+                    element('small', { text: (unread ? unread + ' unread · ' : '') + conversationType + ' · active ' + formatDate(activityAt, { dateStyle: 'medium', timeStyle: 'short' }) })
                 );
-                row.append(copy, button('Open', 'small-button' + (unread ? ' primary' : ''), () => void selectRoom(room.id)));
+                row.append(copy, button('Open', 'small-button' + (unread ? ' primary' : ''), () => void selectChannel(room.id, channel.id)));
                 list.append(row);
             }
         }
-        if (!requests.length && !recentRooms.length) list.append(emptyState('⌁', 'Your inbox is clear', 'Friend requests and recent conversations will appear here.'));
+        if (!requests.length && !recentConversations.length) list.append(emptyState('⌁', 'Your inbox is clear', 'Friend requests and active conversations will appear here.'));
         page.append(list);
         dom.view.append(page);
     }
@@ -1715,7 +1746,7 @@
                 if (String(key).startsWith(prefix)) map.delete(key);
             }
         }
-        for (const timers of [state.typingSendTimers, state.typingStopTimers]) {
+        for (const timers of [state.typingSendTimers, state.typingStopTimers, state.channelReadTimers]) {
             for (const [key, timer] of timers) {
                 if (!String(key).startsWith(prefix)) continue;
                 window.clearTimeout(timer);
@@ -1820,7 +1851,7 @@
                 if (event._relay_event_type === 'INSERT' && !wasKnown && incoming.authorUniqueId && incoming.authorUniqueId !== state.profile?.uniqueId) {
                     announce(incoming.authorDisplayName + ' sent a new message in ' + (channel ? '#' + channel.name : room.name) + '.');
                 }
-                if (event._relay_event_type === 'INSERT' && viewport?.nearBottom) scheduleRoomRead(room);
+                if (event._relay_event_type === 'INSERT' && viewport?.nearBottom) scheduleChannelRead(room, channel);
             }, (event) => {
                 if (state.route !== 'room' || state.activeRoomId !== room.id || state.activeChannelId !== channelId) return;
                 receiveTyping(room, channel, event);
@@ -1864,7 +1895,7 @@
             state.cursorsByRoom.set(key, history);
             void state.store?.saveActiveRoom(room.id, channelId);
             renderAll({ room: { scrollBehavior: 'bottom' } });
-            scheduleRoomRead(room, 0);
+            scheduleChannelRead(room, channel, 0);
             if (history.next) {
                 setStatus('Loading earlier messages… ' + initialPage.length + ' loaded');
                 queueRoomHistoryLoad(room, channel, token);
@@ -1904,14 +1935,23 @@
         try {
             const result = await state.cloud.listInbox();
             if (token !== state.inboxLoadToken || userId !== state.auth.userId) return;
-            state.inboxByRoom = new Map((result.rooms ?? [])
-                .filter((entry) => typeof entry?.room_id === 'string')
-                .map((entry) => [entry.room_id, {
+            const sourceEntries = Array.isArray(result?.channels) ? result.channels : (result?.rooms ?? []);
+            const entries = new Map();
+            for (const entry of sourceEntries) {
+                if (typeof entry?.room_id !== 'string') continue;
+                const room = state.rooms.find((candidate) => candidate.remoteId === entry.room_id);
+                const channelId = typeof entry?.channel_id === 'string'
+                    ? entry.channel_id
+                    : defaultChannelFor(room)?.id ?? null;
+                if (!channelId) continue;
+                entries.set(conversationKey(entry.room_id, channelId), {
                     unreadCount: Math.max(0, Number(entry.unread_count) || 0),
                     lastMessageAt: typeof entry.last_message_at === 'string' ? entry.last_message_at : null
-                }]));
+                });
+            }
+            state.inboxByChannel = entries;
             for (const room of state.rooms) {
-                const activity = inboxEntryFor(room).lastMessageAt;
+                const activity = roomLastMessageAt(room);
                 if (activity && roomActivityTime({ lastMessageAt: activity }) >= roomActivityTime(room)) {
                     room.lastMessageAt = activity;
                 }
@@ -1922,14 +1962,16 @@
         }
     }
 
-    function scheduleRoomRead(room, delay = 800) {
-        if (!room || !state.auth.userId || !state.cloud) return;
-        const prior = state.roomReadTimers.get(room.id);
+    function scheduleChannelRead(room, channel = activeChannel(room), delay = 800) {
+        const channelId = channel?.id ?? null;
+        if (!room || !channelId || !state.auth.userId || !state.cloud) return;
+        const key = conversationKey(room.id, channelId);
+        const prior = state.channelReadTimers.get(key);
         if (prior) window.clearTimeout(prior);
         const timer = window.setTimeout(async () => {
-            state.roomReadTimers.delete(room.id);
+            state.channelReadTimers.delete(key);
             try {
-                await state.cloud.markRoomRead(room.remoteId);
+                await state.cloud.markRoomRead(room.remoteId, channelId);
                 await loadInbox(true);
                 if (!state.auth.userId) return;
                 if (state.route === 'inbox') renderAll(); else renderSidebar();
@@ -1938,7 +1980,7 @@
                 // without interrupting a person who is actively reading.
             }
         }, delay);
-        state.roomReadTimers.set(room.id, timer);
+        state.channelReadTimers.set(key, timer);
     }
 
     async function loadServiceStatus(quiet = false) {
