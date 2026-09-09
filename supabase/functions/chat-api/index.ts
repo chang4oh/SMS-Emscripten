@@ -209,6 +209,22 @@ function requiredBoolean(value: unknown, field: string) {
   return value;
 }
 
+function opaqueSecret(prefix: string, byteLength: number) {
+  const values = new Uint8Array(byteLength);
+  crypto.getRandomValues(values);
+  let binary = '';
+  for (const value of values) binary += String.fromCharCode(value);
+  return prefix + btoa(binary)
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/g, '');
+}
+
+async function sha256Hex(value: string) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
 function requiredReactionEmoji(value: unknown) {
   if (typeof value !== 'string' || !REACTION_EMOJIS.has(value)) {
     throw new RequestError(400, 'Choose one of Relay’s supported reactions.');
@@ -2251,6 +2267,76 @@ async function getProfile(user: User, payload: Payload) {
   };
 }
 
+async function listExternalAppConnections(user: User) {
+  await requireRegistered(user);
+  const { data, error } = await admin.rpc('list_external_app_connections', {
+    p_owner_id: user.id,
+  });
+  if (error) throw new RequestError(500, 'Could not load connected apps.');
+  return { connections: Array.isArray(data) ? data : [] };
+}
+
+async function createExternalAppPairing(user: User, payload: Payload) {
+  await requireRegistered(user);
+  const roomId = requiredUuid(payload.roomId, 'Room');
+  const channelId = requiredUuid(payload.channelId, 'Channel');
+  const appName = normalizedText(payload.appName, 'App name', 48);
+  const typingEnabled = optionalBoolean(payload.typingEnabled, 'Live typing') ?? true;
+
+  await activeMembership(roomId, user.id);
+  await ensureNotBanned(roomId, user.id);
+  const room = await availableRoomById(roomId);
+  requireCommunityRoom(room);
+  const channel = await channelForRoom(room, channelId);
+  if (channel.is_hidden) {
+    throw new RequestError(400, 'Choose a visible community channel.');
+  }
+
+  // The code is returned once to the website, but only its digest reaches the
+  // database. The durable app token is created later by relay-bridge and is
+  // never stored in browser state.
+  const pairingCode = opaqueSecret('relay-pair_', 24);
+  const pairingHash = await sha256Hex(pairingCode);
+  const { data, error } = await admin.rpc('create_external_app_pairing', {
+    p_owner_id: user.id,
+    p_room_id: roomId,
+    p_channel_id: channelId,
+    p_app_name: appName,
+    p_typing_enabled: typingEnabled,
+    p_pairing_hash: pairingHash,
+  });
+  if (error) throw new RequestError(400, 'Could not create the app pairing. Check the room and try again.');
+  const connection = Array.isArray(data) ? data[0] : data;
+  if (!connection) throw new RequestError(500, 'Could not create the app pairing.');
+  return { connection, pairing_code: pairingCode };
+}
+
+async function setExternalAppConnectionTyping(user: User, payload: Payload) {
+  await requireRegistered(user);
+  const connectionId = requiredUuid(payload.connectionId, 'Connected app');
+  const typingEnabled = requiredBoolean(payload.typingEnabled, 'Live typing');
+  const { data, error } = await admin.rpc('set_external_app_connection_typing', {
+    p_owner_id: user.id,
+    p_connection_id: connectionId,
+    p_typing_enabled: typingEnabled,
+  });
+  if (error) throw new RequestError(400, 'Could not update that connected app.');
+  if (!data) throw new RequestError(404, 'That connected app is no longer available.');
+  return { updated: true, typing_enabled: typingEnabled };
+}
+
+async function revokeExternalAppConnection(user: User, payload: Payload) {
+  await requireRegistered(user);
+  const connectionId = requiredUuid(payload.connectionId, 'Connected app');
+  const { data, error } = await admin.rpc('revoke_external_app_connection', {
+    p_owner_id: user.id,
+    p_connection_id: connectionId,
+  });
+  if (error) throw new RequestError(400, 'Could not revoke that connected app.');
+  if (!data) throw new RequestError(404, 'That connected app is no longer available.');
+  return { revoked: true };
+}
+
 async function heartbeat(user: User, payload: Payload) {
   const clientSessionId = requiredUuid(payload.clientSessionId, 'Session');
   const timestamp = new Date().toISOString();
@@ -2440,6 +2526,14 @@ Deno.serve(async (request) => {
         return json(request, await removeFriend(user, payload));
       case 'get_profile':
         return json(request, await getProfile(user, payload));
+      case 'list_external_app_connections':
+        return json(request, await listExternalAppConnections(user));
+      case 'create_external_app_pairing':
+        return json(request, await createExternalAppPairing(user, payload), 201);
+      case 'set_external_app_connection_typing':
+        return json(request, await setExternalAppConnectionTyping(user, payload));
+      case 'revoke_external_app_connection':
+        return json(request, await revokeExternalAppConnection(user, payload));
       case 'platform_metrics':
         return json(request, await platformMetrics(user));
       case 'list_platform_admins':

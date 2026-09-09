@@ -94,7 +94,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .auth-form input, .relay-modal input, .relay-modal select, .relay-modal textarea, .relay-command input {
     width: 100%; min-height: 44px; box-sizing: border-box; border: 1px solid rgba(222, 228, 250, .15); border-radius: 11px; padding: 10px 12px; color: var(--relay-text); background: rgba(7, 10, 17, .35); transition: border-color .16s ease, background .16s ease;
 }
-.auth-form input:focus, .relay-modal input:focus, .relay-modal select:focus, .relay-command input:focus { border-color: var(--relay-indigo-bright); background: rgba(7, 10, 17, .6); outline: none; }
+.auth-form input:focus, .relay-modal input:focus, .relay-modal select:focus, .relay-modal textarea:focus, .relay-command input:focus { border-color: var(--relay-indigo-bright); background: rgba(7, 10, 17, .6); outline: none; }
 .field-optional { color: var(--relay-faint); font-weight: 500; }
 .field-help { margin: 1px 0 7px; color: var(--relay-muted); font-size: .75rem; line-height: 1.45; }
 .auth-link-button { border: 0; padding: 0; width: max-content; color: #aeb6ff; font-size: .8rem; background: transparent; }
@@ -307,8 +307,19 @@ kbd { border: 1px solid rgba(211, 220, 255, .17); border-radius: 4px; padding: 1
 .profile-dialog-identity { display: flex; align-items: center; gap: 12px; margin: 4px 0 8px; padding: 12px; border: 1px solid var(--relay-line); border-radius: 12px; background: rgba(0,0,0,.13); }
 .profile-dialog-identity div { display: grid; gap: 3px; }
 .profile-dialog-identity strong { font-size: .9rem; }.profile-dialog-identity small { color: var(--relay-muted); font-size: .73rem; }
-.platform-admin-panel, .platform-close-room-panel { display: grid; gap: 8px; margin-top: 8px; border: 1px solid var(--relay-line); border-radius: 12px; padding: 12px; background: rgba(0,0,0,.13); }
-.platform-admin-panel > .field-help, .platform-close-room-panel > .field-help { margin: 0; }
+.platform-admin-panel, .platform-close-room-panel, .app-connection-panel { display: grid; gap: 8px; margin-top: 8px; border: 1px solid var(--relay-line); border-radius: 12px; padding: 12px; background: rgba(0,0,0,.13); }
+.platform-admin-panel > .field-help, .platform-close-room-panel > .field-help, .app-connection-panel > .field-help { margin: 0; }
+.app-connection-create { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 8px; }
+.app-connection-create > div { display: grid; min-width: 0; gap: 3px; }
+.app-connection-create > div > label { margin-top: 0; }
+.app-connection-create .switch-row { align-self: end; min-height: 38px; margin: 0 !important; }
+.app-connection-create .small-button { min-height: 38px; }
+.app-connection-list { display: grid; gap: 6px; max-height: 220px; overflow: auto; }
+.app-connection-list > .field-help { margin: 1px 0; }
+.app-connection-row { display: flex; align-items: center; justify-content: space-between; gap: 9px; min-height: 49px; border-radius: 9px; padding: 7px 8px; background: rgba(255,255,255,.025); }
+.app-connection-controls { display: flex; align-items: center; flex: 0 0 auto; gap: 7px; }
+.compact-switch { min-height: 28px; margin: 0 !important; font-size: .68rem !important; white-space: nowrap; }
+.pairing-modal textarea { min-height: 76px; resize: vertical; font-family: var(--relay-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace); font-size: .76rem; line-height: 1.4; }
 .ai-user-management { display: grid; gap: 8px; margin-top: 8px; border: 1px solid var(--relay-line); border-radius: 12px; padding: 12px; background: rgba(0,0,0,.13); }
 .ai-user-management > .field-help { margin: 0; }
 .ai-user-list { display: grid; gap: 5px; max-height: 180px; overflow: auto; }
@@ -466,8 +477,10 @@ kbd { border: 1px solid rgba(211, 220, 255, .17); border-radius: 4px; padding: 1
     .relay-modal form { max-height: calc(100dvh - 18px); padding: 19px; padding-bottom: max(19px, env(safe-area-inset-bottom)); }
     .modal-actions { flex-wrap: wrap; }
     .modal-actions .button { flex: 1 1 130px; }
-    .admin-assign, .ai-user-create { grid-template-columns: 1fr; flex-direction: column; }
+    .admin-assign, .ai-user-create, .app-connection-create { grid-template-columns: 1fr; flex-direction: column; }
     .admin-assign .small-button { width: 100%; }
+    .app-connection-row { align-items: stretch; flex-direction: column; }
+    .app-connection-controls { justify-content: space-between; }
     .metrics-grid { grid-template-columns: 1fr; }
     .metric-card.wide { grid-column: auto; }
     .content-row { align-items: flex-start; }

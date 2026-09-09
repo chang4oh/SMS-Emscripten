@@ -23,7 +23,7 @@
         relayHeader: byId('relay-header'), headerMark: byId('header-mark'), headerKicker: byId('header-kicker'), headerTitle: byId('header-title'), headerPeopleButton: byId('header-people-button'), headerSettingsButton: byId('header-settings-button'), headerSearchButton: byId('header-search-button'), headerGuideButton: byId('header-guide-button'),
         status: byId('relay-status'), announcer: byId('relay-announcer'), view: byId('relay-view'), people: byId('relay-people'), peopleRoomName: byId('people-room-name'), peopleContent: byId('people-content'), peopleDrawerScrim: byId('people-drawer-scrim'), mobileDrawerScrim: byId('mobile-drawer-scrim'), mobileRooms: byId('mobile-rooms'), mobileNavButtons: [byId('mobile-home'), byId('mobile-rooms'), byId('mobile-friends'), byId('mobile-create'), byId('mobile-inbox'), byId('mobile-profile')],
         roomDialog: byId('room-dialog'), roomForm: byId('room-form'), roomDialogTitle: byId('room-dialog-title'), roomDialogKicker: byId('room-dialog-kicker'), roomDialogMode: byId('room-dialog-mode'), roomCreateFields: byId('room-create-fields'), roomJoinFields: byId('room-join-fields'), roomNameInput: byId('room-name-input'), roomAccessInput: byId('room-access-input'), roomPasswordWrap: byId('room-password-wrap'), roomPasswordInput: byId('room-password-input'), roomColorsInput: byId('room-colors-input'), roomAssistantInput: byId('room-assistant-input'), roomAiUserInput: byId('room-ai-user-input'), joinRoomNameInput: byId('join-room-name-input'), joinRoomPasswordInput: byId('join-room-password-input'), roomDialogError: byId('room-dialog-error'), submitRoomDialog: byId('submit-room-dialog'),
-        profileDialog: byId('profile-dialog'), profileForm: byId('profile-form'), profileDialogAvatar: byId('profile-dialog-avatar'), profileDialogCurrentName: byId('profile-dialog-current-name'), profileDialogCurrentId: byId('profile-dialog-current-id'), profileDisplayName: byId('profile-display-name-input'), profileColor: byId('profile-color-input'), profileShowCreated: byId('profile-show-created-input'), profileShowAliases: byId('profile-show-aliases-input'), profileVisibility: byId('profile-visibility-input'), profileError: byId('profile-dialog-error'), platformAdminPanel: byId('platform-admin-panel'), platformAdminList: byId('platform-admin-list'), platformAdminAssign: byId('platform-admin-assign'), platformAdminUniqueId: byId('platform-admin-unique-id'),
+        profileDialog: byId('profile-dialog'), profileForm: byId('profile-form'), profileDialogAvatar: byId('profile-dialog-avatar'), profileDialogCurrentName: byId('profile-dialog-current-name'), profileDialogCurrentId: byId('profile-dialog-current-id'), profileDisplayName: byId('profile-display-name-input'), profileColor: byId('profile-color-input'), profileShowCreated: byId('profile-show-created-input'), profileShowAliases: byId('profile-show-aliases-input'), profileVisibility: byId('profile-visibility-input'), profileError: byId('profile-dialog-error'), appConnectionPanel: byId('app-connection-panel'), appConnectionName: byId('app-connection-name'), appConnectionRoom: byId('app-connection-room'), appConnectionChannel: byId('app-connection-channel'), appConnectionTyping: byId('app-connection-typing'), appConnectionCreate: byId('app-connection-create'), appConnectionList: byId('app-connection-list'), appPairingDialog: byId('app-pairing-dialog'), appPairingCode: byId('app-pairing-code'), appPairingError: byId('app-pairing-error'), platformAdminPanel: byId('platform-admin-panel'), platformAdminList: byId('platform-admin-list'), platformAdminAssign: byId('platform-admin-assign'), platformAdminUniqueId: byId('platform-admin-unique-id'),
         profileViewDialog: byId('profile-view-dialog'), profileViewContent: byId('profile-view-content'), profileViewError: byId('profile-view-error'),
         directDialog: byId('direct-dialog'), directSearch: byId('direct-search-input'), directPickerList: byId('direct-picker-list'),
         channelDialog: byId('channel-dialog'), channelForm: byId('channel-form'), channelDialogKicker: byId('channel-dialog-kicker'), channelDialogTitle: byId('channel-dialog-title'), channelDialogMode: byId('channel-dialog-mode'), channelNameFields: byId('channel-name-fields'), channelNameInput: byId('channel-name-input'), channelArchiveFields: byId('channel-archive-fields'), channelDialogError: byId('channel-dialog-error'), channelArchiveAction: byId('channel-archive-action'), submitChannelDialog: byId('submit-channel-dialog'),
@@ -54,6 +54,8 @@
         serviceStatus: null,
         siteRole: null,
         isSiteAdmin: false,
+        appConnections: [],
+        appConnectionLoadToken: 0,
         members: [],
         peopleRoomId: null,
         authMode: 'sign-in',
@@ -175,6 +177,8 @@
         state.serviceStatus = null;
         state.siteRole = null;
         state.isSiteAdmin = false;
+        state.appConnections = [];
+        state.appConnectionLoadToken += 1;
         state.members = [];
         state.peopleRoomId = null;
         state.aiUsersByRoom.clear();
@@ -1221,12 +1225,16 @@
         const nameText = names.length === 1 ? names[0]
             : names.length === 2 ? names[0] + ' and ' + names[1]
                 : names.slice(0, -1).join(', ') + ', and ' + names.at(-1);
-        const preview = room.typingPreviewEnabled && entries.length === 1
-            ? String(entries[0].preview ?? '').trim()
+        const singleEntry = entries.length === 1 ? entries[0] : null;
+        const preview = room.typingPreviewEnabled && singleEntry
+            ? String(singleEntry.preview ?? '').trim()
+            : '';
+        const sourceSuffix = singleEntry?.sourceAppName
+            ? ' via ' + singleEntry.sourceAppName
             : '';
         return preview
-            ? nameText + ' is typing: “' + preview + '”'
-            : nameText + (entries.length === 1 ? ' is typing…' : ' are typing…');
+            ? nameText + ' is typing' + sourceSuffix + ': “' + preview + '”'
+            : nameText + (entries.length === 1 ? ' is typing' + sourceSuffix + '…' : ' are typing…');
     }
 
     function renderTypingIndicator(room, channel) {
@@ -1268,9 +1276,14 @@
             const preview = room.typingPreviewEnabled && typeof payload.preview === 'string'
                 ? payload.preview.trim().slice(0, 240)
                 : '';
+            const sourceAppName = payload.source === 'external'
+                && typeof payload.source_app_name === 'string'
+                ? normalizeText(payload.source_app_name).slice(0, 48)
+                : '';
             entries.set(uniqueId, {
                 displayName: member.display_name ?? 'Relay member',
                 preview,
+                sourceAppName,
                 expiresAt: Date.now() + 1_800
             });
             window.setTimeout(() => refreshTypingIndicator(room, channel), 1_850);
@@ -2112,6 +2125,208 @@
         }
     }
 
+    function appConnectionRooms() {
+        return state.rooms.filter((room) => room.kind === 'community'
+            && !room.archived
+            && Array.isArray(room.channels)
+            && room.channels.some((channel) => !channel.archived && !channel.isHidden));
+    }
+
+    function populateAppConnectionChannels() {
+        const room = state.rooms.find((candidate) => candidate.id === dom.appConnectionRoom.value);
+        const previous = dom.appConnectionChannel.value;
+        const channels = room?.channels?.filter((channel) => !channel.archived && !channel.isHidden) ?? [];
+        dom.appConnectionChannel.replaceChildren();
+        for (const channel of channels) {
+            const option = element('option', {
+                value: channel.id,
+                text: '#' + channel.name
+            });
+            dom.appConnectionChannel.append(option);
+        }
+        if (channels.some((channel) => channel.id === previous)) {
+            dom.appConnectionChannel.value = previous;
+        }
+        const available = Boolean(room && channels.length);
+        dom.appConnectionChannel.disabled = !available;
+        dom.appConnectionCreate.disabled = !available;
+    }
+
+    function populateAppConnectionRooms() {
+        const rooms = appConnectionRooms();
+        const previous = dom.appConnectionRoom.value;
+        dom.appConnectionRoom.replaceChildren();
+        if (!rooms.length) {
+            dom.appConnectionRoom.append(element('option', {
+                value: '',
+                text: 'Join a community before pairing an app'
+            }));
+            dom.appConnectionRoom.disabled = true;
+            populateAppConnectionChannels();
+            return;
+        }
+        dom.appConnectionRoom.disabled = false;
+        for (const room of rooms) {
+            dom.appConnectionRoom.append(element('option', {
+                value: room.id,
+                text: room.name
+            }));
+        }
+        if (rooms.some((room) => room.id === previous)) dom.appConnectionRoom.value = previous;
+        populateAppConnectionChannels();
+    }
+
+    function appConnectionStatusCopy(connection) {
+        if (connection.status === 'active') {
+            return connection.last_used_at
+                ? 'Active · last used ' + formatDate(connection.last_used_at)
+                : 'Active · waiting for the app';
+        }
+        if (connection.status === 'pending') {
+            const expiresAt = connection.pairing_expires_at;
+            return expiresAt && new Date(expiresAt).getTime() > Date.now()
+                ? 'Pairing code expires ' + formatDate(expiresAt)
+                : 'Pairing code expired';
+        }
+        return 'Revoked';
+    }
+
+    function renderAppConnections() {
+        dom.appConnectionList.replaceChildren();
+        if (!state.appConnections.length) {
+            dom.appConnectionList.append(element('p', {
+                className: 'field-help',
+                text: 'No apps are connected yet.'
+            }));
+            return;
+        }
+        for (const connection of state.appConnections) {
+            const connectionId = typeof connection.connection_id === 'string' ? connection.connection_id : '';
+            if (!connectionId) continue;
+            const row = element('article', { className: 'app-connection-row' });
+            const copy = element('div', { className: 'person-row-copy' });
+            copy.append(
+                element('strong', { text: connection.app_name ?? 'Connected app' }),
+                element('small', {
+                    text: (connection.room_name ?? 'Community')
+                        + ' · #'
+                        + (connection.channel_name ?? 'channel')
+                }),
+                element('small', { text: appConnectionStatusCopy(connection) })
+            );
+
+            const controls = element('div', { className: 'app-connection-controls' });
+            const toggleLabel = element('label', { className: 'switch-row compact-switch' });
+            const toggle = document.createElement('input');
+            toggle.type = 'checkbox';
+            toggle.checked = connection.typing_enabled === true;
+            toggle.disabled = connection.status === 'revoked';
+            toggle.addEventListener('change', () => void setAppConnectionTyping(connection, toggle.checked));
+            toggleLabel.append(toggle, element('span', { text: 'Typing' }));
+            controls.append(toggleLabel);
+            if (connection.status !== 'revoked') {
+                controls.append(button('Revoke', 'small-button danger', () => void revokeAppConnection(connection)));
+            }
+            row.append(copy, controls);
+            dom.appConnectionList.append(row);
+        }
+    }
+
+    async function loadAppConnections(quiet = false) {
+        if (!state.auth.userId || typeof state.cloud?.listExternalAppConnections !== 'function') return;
+        const token = ++state.appConnectionLoadToken;
+        try {
+            const result = await state.cloud.listExternalAppConnections();
+            if (token !== state.appConnectionLoadToken || !state.auth.userId) return;
+            state.appConnections = Array.isArray(result?.connections) ? result.connections : [];
+            renderAppConnections();
+        } catch (error) {
+            if (!quiet) dom.profileError.textContent = errorMessage(error);
+        }
+    }
+
+    async function createAppPairing() {
+        const room = state.rooms.find((candidate) => candidate.id === dom.appConnectionRoom.value);
+        const channelId = dom.appConnectionChannel.value;
+        const appName = normalizeText(dom.appConnectionName.value);
+        if (!room || !channelId) {
+            dom.profileError.textContent = 'Choose a community and visible channel first.';
+            return;
+        }
+        if (!appName) {
+            dom.profileError.textContent = 'Give the app a name first.';
+            return;
+        }
+        dom.profileError.textContent = '';
+        dom.appConnectionCreate.disabled = true;
+        try {
+            const result = await state.cloud.createExternalAppPairing({
+                roomId: room.remoteId,
+                channelId,
+                appName,
+                typingEnabled: dom.appConnectionTyping.checked
+            });
+            const pairingCode = typeof result?.pairing_code === 'string' ? result.pairing_code : '';
+            if (!pairingCode) throw new Error('Relay could not create a pairing code.');
+            dom.appPairingCode.value = pairingCode;
+            dom.appPairingError.textContent = '';
+            if (!dom.appPairingDialog.open) dom.appPairingDialog.showModal();
+            dom.appConnectionName.value = '';
+            await loadAppConnections(true);
+            setStatus('One-time pairing code created.');
+        } catch (error) {
+            dom.profileError.textContent = errorMessage(error);
+        } finally {
+            populateAppConnectionChannels();
+        }
+    }
+
+    async function setAppConnectionTyping(connection, typingEnabled) {
+        const connectionId = typeof connection?.connection_id === 'string' ? connection.connection_id : '';
+        if (!connectionId) return;
+        try {
+            await state.cloud.setExternalAppConnectionTyping({
+                connectionId,
+                typingEnabled: Boolean(typingEnabled)
+            });
+            await loadAppConnections(true);
+            setStatus(typingEnabled ? 'Live typing enabled for that app.' : 'Live typing paused for that app.');
+        } catch (error) {
+            dom.profileError.textContent = errorMessage(error);
+            await loadAppConnections(true);
+        }
+    }
+
+    async function revokeAppConnection(connection) {
+        const connectionId = typeof connection?.connection_id === 'string' ? connection.connection_id : '';
+        const name = connection?.app_name ?? 'this app';
+        if (!connectionId || !window.confirm('Revoke ' + name + '? It will lose access immediately.')) return;
+        try {
+            await state.cloud.revokeExternalAppConnection({ connectionId });
+            await loadAppConnections(true);
+            setStatus('Connected app revoked.');
+        } catch (error) {
+            dom.profileError.textContent = errorMessage(error);
+        }
+    }
+
+    async function copyAppPairingCode() {
+        const code = dom.appPairingCode.value;
+        if (!code) return;
+        try {
+            await navigator.clipboard.writeText(code);
+            dom.appPairingError.textContent = 'Pairing code copied.';
+        } catch {
+            dom.appPairingCode.focus();
+            dom.appPairingCode.select();
+            dom.appPairingError.textContent = 'Select and copy the code manually.';
+        }
+    }
+
+    function closeAppPairingDialog() {
+        if (dom.appPairingDialog.open) dom.appPairingDialog.close();
+    }
+
     function openProfileDialog() {
         const profile = state.profile;
         if (!profile) return;
@@ -2125,10 +2340,15 @@
         dom.profileShowAliases.checked = profile.showAliases;
         dom.profileVisibility.checked = profile.profileVisibility === 'lookup';
         dom.profileError.textContent = '';
+        dom.appConnectionName.value = '';
+        dom.appConnectionTyping.checked = true;
+        populateAppConnectionRooms();
+        renderAppConnections();
         dom.platformAdminPanel.hidden = !state.isSiteAdmin;
         dom.platformAdminAssign.hidden = state.siteRole !== 'owner';
         dom.platformAdminList.replaceChildren();
         if (!dom.profileDialog.open) dom.profileDialog.showModal();
+        void loadAppConnections(true);
         if (state.isSiteAdmin) void loadPlatformAdmins();
     }
 
@@ -2863,6 +3083,15 @@
         byId('close-profile-dialog').addEventListener('click', () => dom.profileDialog.close());
         byId('profile-sign-out').addEventListener('click', () => void signOut());
         byId('profile-link-google').addEventListener('click', () => void linkGoogle());
+        dom.appConnectionRoom.addEventListener('change', populateAppConnectionChannels);
+        dom.appConnectionCreate.addEventListener('click', () => void createAppPairing());
+        byId('close-app-pairing-dialog').addEventListener('click', closeAppPairingDialog);
+        byId('close-app-pairing-dialog-secondary').addEventListener('click', closeAppPairingDialog);
+        byId('copy-app-pairing-code').addEventListener('click', () => void copyAppPairingCode());
+        dom.appPairingDialog.addEventListener('close', () => {
+            dom.appPairingCode.value = '';
+            dom.appPairingError.textContent = '';
+        });
         byId('platform-admin-grant').addEventListener('click', () => void grantPlatformAdmin());
         dom.settingsRoomAccess.addEventListener('change', updateSettingsPasswordVisibility);
         dom.settingsForm.addEventListener('submit', (event) => { event.preventDefault(); void saveRoomSettings(); });

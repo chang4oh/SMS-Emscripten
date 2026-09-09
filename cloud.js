@@ -426,6 +426,22 @@
             return this.request('update_profile', payload);
         }
 
+        listExternalAppConnections() {
+            return this.request('list_external_app_connections');
+        }
+
+        createExternalAppPairing(payload) {
+            return this.request('create_external_app_pairing', payload);
+        }
+
+        setExternalAppConnectionTyping(payload) {
+            return this.request('set_external_app_connection_typing', payload);
+        }
+
+        revokeExternalAppConnection(payload) {
+            return this.request('revoke_external_app_connection', payload);
+        }
+
         listPublicRooms(query = '') {
             return this.request('list_public_rooms', { query });
         }
