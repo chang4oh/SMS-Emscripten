@@ -15,9 +15,10 @@
             + '-8' + hex.slice(17, 20) + '-' + hex.slice(20, 32);
     }
 
-    function requestError(message, status) {
+    function requestError(message, status, payload = null) {
         const error = new Error(message);
         error.status = status;
+        error.payload = payload;
         return error;
     }
 
@@ -308,7 +309,68 @@
                 if (response.status === 401) this.#publishAuth('SIGNED_OUT', null);
                 throw requestError(
                     messageForCloudError(result, 'Cloud chat request failed (' + response.status + ').'),
-                    response.status
+                    response.status,
+                    result
+                );
+            }
+            return result;
+        }
+
+        // Relay Connect is deliberately a separate, narrow Edge Function.
+        // Keeping Connected App management out of the general chat API makes
+        // its opaque-token boundary easier to audit and prevents an external
+        // app from ever receiving the browser's Supabase access surface.
+        async relayConnectRequest(action, payload = {}) {
+            const client = this.#createClient();
+            const session = await this.#requireRegisteredSession(client, 'Your cloud session has expired.');
+            const response = await fetch(this.#config.url + '/functions/v1/relay-connect', {
+                method: 'POST',
+                headers: {
+                    apikey: this.#config.publishableKey,
+                    Authorization: 'Bearer ' + session.access_token,
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({ action, ...payload })
+            });
+            const result = await response.json().catch(() => null);
+            if (!response.ok) {
+                if (response.status === 401) this.#publishAuth('SIGNED_OUT', null);
+                throw requestError(
+                    messageForCloudError(result, 'Connected Apps request failed (' + response.status + ').'),
+                    response.status,
+                    result
+                );
+            }
+            return result;
+        }
+
+        async publishServerTyping(roomId, channelId, payload = {}) {
+            const client = this.#createClient();
+            const session = await this.#requireRegisteredSession(client, 'Your cloud session has expired.');
+            const response = await fetch(this.#config.url + '/functions/v1/relay-bridge', {
+                method: 'POST',
+                headers: {
+                    apikey: this.#config.publishableKey,
+                    Authorization: 'Bearer ' + session.access_token,
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    action: 'member_typing',
+                    roomId,
+                    channelId,
+                    typing: payload?.typing === true,
+                    ...(payload?.typing === true && typeof payload?.preview === 'string'
+                        ? { preview: payload.preview }
+                        : {})
+                })
+            });
+            const result = await response.json().catch(() => null);
+            if (!response.ok) {
+                if (response.status === 401) this.#publishAuth('SIGNED_OUT', null);
+                throw requestError(
+                    messageForCloudError(result, 'Live typing request failed (' + response.status + ').'),
+                    response.status,
+                    result
                 );
             }
             return result;
@@ -403,6 +465,13 @@
             this.#publishAuth('SIGNED_OUT', null);
         }
 
+        async hasGoogleIdentity() {
+            const client = this.#createClient();
+            const { data, error } = await client.auth.getUserIdentities();
+            if (error) throw error;
+            return (data?.identities ?? []).some((identity) => identity?.provider === 'google');
+        }
+
         createRoom(payload) {
             return this.request('create_room', {
                 ...payload,
@@ -426,20 +495,20 @@
             return this.request('update_profile', payload);
         }
 
-        listExternalAppConnections() {
-            return this.request('list_external_app_connections');
+        beginAccountDeletion() {
+            return this.request('begin_account_deletion');
         }
 
-        createExternalAppPairing(payload) {
-            return this.request('create_external_app_pairing', payload);
+        listRelayConnectInstallations(roomId) {
+            return this.relayConnectRequest('list_installations', { roomId });
         }
 
-        setExternalAppConnectionTyping(payload) {
-            return this.request('set_external_app_connection_typing', payload);
+        createRelayConnectInstallation(payload) {
+            return this.relayConnectRequest('create_installation', payload);
         }
 
-        revokeExternalAppConnection(payload) {
-            return this.request('revoke_external_app_connection', payload);
+        revokeRelayConnectInstallation(installationId) {
+            return this.relayConnectRequest('revoke_installation', { installationId });
         }
 
         listPublicRooms(query = '') {
@@ -689,7 +758,7 @@
         }
 
         async publishChannelTyping(roomId, channelId, payload) {
-            return this.publishTyping(roomId, payload, channelId);
+            return this.publishServerTyping(roomId, channelId, payload);
         }
 
         async publishChannelLifecycle(roomId, payload = {}) {

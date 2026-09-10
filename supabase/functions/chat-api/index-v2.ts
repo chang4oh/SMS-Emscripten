@@ -16,6 +16,7 @@ const PROFILE_FIELDS = [
   'created_at',
   'registered_at',
   'last_seen_at',
+  'deletion_requested_at',
 ].join(', ');
 
 const ROOM_FIELDS = [
@@ -46,6 +47,9 @@ const MESSAGE_FIELDS = [
   'author_color_key',
   'message_kind',
   'ai_user_id',
+  'reply_to_message_id',
+  'ai_provider',
+  'ai_model',
   'created_at',
   'edited_at',
   'deleted_at',
@@ -82,6 +86,7 @@ const UNIQUE_ID_PATTERN = /^U-[0-9A-F]{12}$/;
 const COLOR_KEYS = new Set(['sky', 'violet', 'rose', 'amber', 'mint', 'coral', 'slate', 'indigo']);
 const REACTION_EMOJIS = new Set(['👍', '❤️', '😂', '🎉', '👀']);
 const AI_HANDLE_PATTERN = /^[a-z][a-z0-9_]{2,23}$/;
+const AI_RESPONSE_MODES = new Set(['mention_only', 'questions_and_mentions', 'every_human_message']);
 const BAN_DURATIONS: Record<string, number | null> = {
   permanent: null,
   '1h': 60 * 60 * 1000,
@@ -242,6 +247,14 @@ function optionalAiHandle(value: unknown) {
   return handle;
 }
 
+function optionalAiResponseMode(value: unknown) {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !AI_RESPONSE_MODES.has(value)) {
+    throw new RequestError(400, 'Choose mention-only, questions and mentions, or every human message for the AI user.');
+  }
+  return value;
+}
+
 function generatedAiHandle(displayName: string) {
   let base = displayName.toLowerCase().replace(/[^a-z0-9_]+/g, '');
   if (!/^[a-z]/.test(base)) base = 'helper';
@@ -315,10 +328,22 @@ function accountCapabilities(user: User, isSiteAdmin = false) {
 }
 
 function publicProfile(profile: Row, includePrivateOptions = false) {
+  // During the private retention hold, an account is no longer a public Relay
+  // identity. The raw profile is retained only for the scheduled purge and is
+  // never exposed through a roster, lookup, friend, or direct-message view.
+  if (profile.deletion_requested_at) {
+    return {
+      unique_id: null,
+      display_name: 'Deleted account',
+      account_kind: 'archived',
+      created_at: null,
+    };
+  }
   const result: Row = {
     unique_id: profile.unique_id,
     display_name: profile.display_name,
     account_kind: profile.account_kind === 'registered' ? 'registered' : 'archived',
+    created_at: profile.created_at,
   };
 
   if (includePrivateOptions) {
@@ -326,10 +351,7 @@ function publicProfile(profile: Row, includePrivateOptions = false) {
     result.show_created_at = profile.show_created_at;
     result.show_aliases = profile.show_aliases;
     result.message_color_key = profile.message_color_key;
-    result.created_at = profile.created_at;
     result.registered_at = profile.registered_at;
-  } else if (profile.show_created_at) {
-    result.created_at = profile.created_at;
   }
 
   return result;
@@ -419,6 +441,10 @@ function publicMessage(message: Row, senderProfile: Row | null, reactionSummary:
     author_color_key: message.author_color_key,
     message_kind: message.message_kind,
     ai_user_id: message.ai_user_id,
+    reply_to_message_id: message.reply_to_message_id ?? null,
+    ai_provenance: message.message_kind === 'ai_user' && message.ai_provider && message.ai_model
+      ? { provider: message.ai_provider, model: message.ai_model }
+      : null,
     created_at: message.created_at,
     edited_at: message.edited_at,
     reaction_summary: reactionSummary.map((reaction) => ({
@@ -480,6 +506,7 @@ async function profileForUniqueId(uniqueId: string) {
     .from('profiles')
     .select(PROFILE_FIELDS)
     .eq('unique_id', uniqueId)
+    .is('deletion_requested_at', null)
     .maybeSingle();
   if (error) throw new RequestError(500, 'Could not load that profile.');
   return data as Row | null;
@@ -1580,8 +1607,24 @@ async function deterministicRoomHelperReply(job: Row) {
   const helperName = normalizedText(job.ai_display_name, 'AI user name', 40);
   const handle = optionalAiHandle(job.ai_handle);
   if (!handle) throw new Error('The room helper is missing a handle.');
+  const triggerMode = String(job.trigger_mode ?? 'mention');
+  const responseMode = AI_RESPONSE_MODES.has(String(job.response_mode))
+    ? String(job.response_mode)
+    : 'mention_only';
   const command = roomHelperCommand(String(job.trigger_body ?? ''), handle);
   const prefix = helperName + ' is Relay\'s free, rule-based Room Helper.';
+
+  // Automatic replies are intentionally transparent: this helper has no
+  // external model behind it and should not pretend to answer arbitrary human
+  // questions. Explicit mentions retain the existing useful room commands.
+  if (triggerMode === 'auto_question') {
+    return prefix + ' I noticed a question. I am set to answer questions and mentions, but I do not call an outside AI service. Mention @'
+      + handle + ' with brief, topics, rules, or status for a deterministic room response.';
+  }
+  if (triggerMode === 'auto_every') {
+    return prefix + ' I noted a new human message. I am set to respond to every human message, but I do not call an outside AI service. Mention @'
+      + handle + ' with brief, topics, rules, or status for a deterministic room response.';
+  }
 
   if (command === 'help') {
     return prefix + ' Mention @' + handle + ' followed by brief, topics, rules, or status. It only posts when someone mentions it and does not call an outside AI service.';
@@ -1590,7 +1633,12 @@ async function deterministicRoomHelperReply(job: Row) {
     return prefix + ' Room basics: respect the people here, follow host and moderator directions, keep private-room details private, and use a report/ban decision only when it is necessary.';
   }
   if (command === 'status') {
-    return prefix + ' I am enabled and mention-only. Disabling or removing me stops future replies; the messages already in this room remain part of its history.';
+    const modeLabel = responseMode === 'questions_and_mentions'
+      ? 'questions and mentions'
+      : responseMode === 'every_human_message'
+        ? 'every human message'
+        : 'mention-only';
+    return prefix + ' I am enabled in ' + modeLabel + ' mode. Disabling or removing me stops future replies; the messages already in this room remain part of its history.';
   }
 
   const channelId = requiredUuid(job.channel_id, 'Channel');
@@ -1612,6 +1660,56 @@ async function deterministicRoomHelperReply(job: Row) {
   return prefix + ' Brief: ' + history.length + ' recent user message' + (history.length === 1 ? '' : 's')
     + ' from ' + participants.size + ' participant' + (participants.size === 1 ? '' : 's') + timeRange + '.' + topicLine
     + ' This summary is deterministic and does not quote the room.';
+}
+
+function delay(milliseconds: number) {
+  return new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
+}
+
+// AI users are durable message authors, but their typing indicator is purely
+// ephemeral. The same server-derived event reaches Relay members over private
+// Realtime and consented Connected Apps through the short-retention bridge.
+async function publishAiUserTyping(roomId: string, channelId: string, job: Row, typing: boolean) {
+  const aiUserId = typeof job.ai_user_id === 'string' && UUID_PATTERN.test(job.ai_user_id)
+    ? job.ai_user_id
+    : '';
+  const displayName = typeof job.ai_display_name === 'string' ? job.ai_display_name.trim().slice(0, 40) : '';
+  if (!aiUserId || !displayName) return;
+
+  const eventPublish = admin.rpc('relay_connect_publish_ai_typing', {
+    p_ai_user_id: aiUserId,
+    p_room_id: roomId,
+    p_channel_id: channelId,
+    p_typing: typing,
+  }).then(({ error }) => {
+    if (error) console.error('Connected Apps AI typing delivery failed');
+  }).catch(() => console.error('Connected Apps AI typing delivery failed'));
+
+  const relayPublish = fetch(
+    SUPABASE_URL + '/realtime/v1/api/broadcast/'
+      + encodeURIComponent('relay:room:' + roomId + ':typing')
+      + '/events/typing?private=true',
+    {
+      method: 'POST',
+      headers: {
+        apikey: SERVICE_KEY,
+        authorization: 'Bearer ' + SERVICE_KEY,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        v: 2,
+        actor_type: 'ai_user',
+        actor_id: aiUserId,
+        display_name: displayName,
+        channel_id: channelId,
+        typing,
+      }),
+    },
+  ).then((response) => {
+    if (!response.ok) console.error('Relay AI typing broadcast failed', response.status);
+  }).catch(() => console.error('Relay AI typing broadcast failed'));
+
+  await Promise.all([eventPublish, relayPublish]);
 }
 
 async function processAiReplyJobs(roomId: string, triggerMessageId: string, channelId: string | null = null) {
@@ -1644,16 +1742,28 @@ async function processAiReplyJobs(roomId: string, triggerMessageId: string, chan
         sourceChannelId = source.channel_id;
       }
 
-      const body = await deterministicRoomHelperReply({
-        ...job,
-        room_id: roomId,
-        channel_id: sourceChannelId,
-      });
-      const { data: completionData, error: completionError } = await admin.rpc('complete_ai_reply_job', {
-        p_job_id: job.job_id,
-        p_lease_token: leaseToken,
-        p_body: body,
-      });
+      await publishAiUserTyping(roomId, sourceChannelId, job, true);
+      let completionData: unknown;
+      let completionError: unknown;
+      try {
+        // A short, consistent delay makes the indicator visible without
+        // pretending that this deterministic helper is streaming a model.
+        await delay(420);
+        const body = await deterministicRoomHelperReply({
+          ...job,
+          room_id: roomId,
+          channel_id: sourceChannelId,
+        });
+        const completion = await admin.rpc('complete_ai_reply_job', {
+          p_job_id: job.job_id,
+          p_lease_token: leaseToken,
+          p_body: body,
+        });
+        completionData = completion.data;
+        completionError = completion.error;
+      } finally {
+        await publishAiUserTyping(roomId, sourceChannelId, job, false);
+      }
       if (completionError) throw completionError;
       const completion = (Array.isArray(completionData) ? completionData[0] : completionData) as Row | null;
       if (completion?.completion_state !== 'completed' || !completion.message_id) continue;
@@ -1707,17 +1817,6 @@ async function updateProfile(user: User, payload: Payload) {
     }
     changes.message_color_key = payload.messageColorKey;
   }
-  if (payload.profileVisibility !== undefined) {
-    if (payload.profileVisibility !== 'lookup' && payload.profileVisibility !== 'private') {
-      throw new RequestError(400, 'Profile visibility is invalid.');
-    }
-    changes.profile_visibility = payload.profileVisibility;
-  }
-  const showCreatedAt = optionalBoolean(payload.showCreatedAt, 'Creation date');
-  const showAliases = optionalBoolean(payload.showAliases, 'Name history');
-  if (showCreatedAt !== undefined) changes.show_created_at = showCreatedAt;
-  if (showAliases !== undefined) changes.show_aliases = showAliases;
-
   if (!Object.keys(changes).length) return { profile: publicProfile(await profileFor(user.id), true) };
   const { data, error } = await admin
     .from('profiles')
@@ -1730,6 +1829,56 @@ async function updateProfile(user: User, payload: Payload) {
   return {
     profile: publicProfile(data, true),
   };
+}
+
+async function accountDeletionStatus(user: User) {
+  const { data, error } = await admin.rpc('account_deletion_status', {
+    p_user_id: user.id,
+  });
+  if (error || !data || typeof data !== 'object') {
+    throw new RequestError(503, 'Account deletion status is temporarily unavailable.');
+  }
+  return data as Row;
+}
+
+async function requireAccountNotPendingDeletion(user: User) {
+  const status = await accountDeletionStatus(user);
+  if (status.pending === true) {
+    throw new RequestError(
+      410,
+      'This account is scheduled for deletion. Its Relay data remains privately retained until the scheduled purge.',
+    );
+  }
+}
+
+async function beginAccountDeletion(user: User) {
+  const { data, error } = await admin.rpc('begin_account_deletion', {
+    p_user_id: user.id,
+  });
+  if (error || !data || typeof data !== 'object') {
+    throw new RequestError(503, 'Account deletion could not be scheduled.');
+  }
+  const result = data as Row;
+  if (result.started !== true) {
+    if (result.reason === 'platform_owner') {
+      throw new RequestError(
+        403,
+        'The Relay site owner cannot delete this account while platform ownership transfer is disabled.',
+      );
+    }
+    if (result.reason === 'hosted_communities') return result;
+    throw new RequestError(409, 'Account deletion could not be scheduled.');
+  }
+
+  // This is an irreversible retention hold, not a self-service pause. Banning
+  // blocks fresh sign-ins and refreshes while the API guard above rejects any
+  // short-lived token that may still exist on another device.
+  const { error: banError } = await admin.auth.admin.updateUserById(user.id, {
+    ban_duration: '876000h',
+  });
+  if (banError) console.error('Could not ban a pending-deletion account.');
+
+  return result;
 }
 
 async function listRoomMembers(user: User, payload: Payload) {
@@ -2034,6 +2183,7 @@ async function addAiUser(user: User, payload: Payload) {
   await requireManager(roomId, user);
   const displayName = normalizedText(payload.displayName, 'AI user name', 40);
   const requestedHandle = optionalAiHandle(payload.handle);
+  const responseMode = optionalAiResponseMode(payload.responseMode) ?? 'mention_only';
   let data: Row | null = null;
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const handle = requestedHandle ?? generatedAiHandle(displayName);
@@ -2043,7 +2193,7 @@ async function addAiUser(user: User, payload: Payload) {
         room_id: roomId,
         display_name: displayName,
         handle,
-        response_mode: 'mention_only',
+        response_mode: responseMode,
         enabled: true,
         provider: 'relay-rules',
         model: 'deterministic-v1',
@@ -2055,13 +2205,20 @@ async function addAiUser(user: User, payload: Payload) {
       data = created as Row;
       break;
     }
+    if (error?.code === '23505' && error?.constraint === 'room_ai_users_one_active_auto_responder_per_room') {
+      throw new RequestError(409, 'Only one enabled AI user can automatically reply in this community. Keep other AI users mention-only.');
+    }
     if (error?.code === '23505' && !requestedHandle) continue;
     if (error?.code === '23505') throw new RequestError(409, 'That AI handle is already used in this room.');
     throw new RequestError(500, 'Could not add the AI user.');
   }
   if (!data) throw new RequestError(409, 'Could not reserve a unique AI handle. Please try again.');
   await admin.from('rooms').update({ ai_user_enabled: true }).eq('id', roomId);
-  await recordModeration(roomId, user.id, null, 'ai_user_added', { display_name: displayName, handle: data.handle });
+  await recordModeration(roomId, user.id, null, 'ai_user_added', {
+    display_name: displayName,
+    handle: data.handle,
+    response_mode: data.response_mode,
+  });
   return { ai_user: data };
 }
 
@@ -2070,6 +2227,7 @@ async function updateAiUser(user: User, payload: Payload) {
   await requireManager(roomId, user);
   const aiUserId = requiredUuid(payload.aiUserId, 'AI user');
   const enabled = optionalBoolean(payload.enabled, 'AI user enabled');
+  const responseMode = optionalAiResponseMode(payload.responseMode);
   const changes: Row = {};
   if (enabled !== undefined) {
     changes.enabled = enabled;
@@ -2081,6 +2239,7 @@ async function updateAiUser(user: User, payload: Payload) {
     if (!handle) throw new RequestError(400, 'AI handle is required.');
     changes.handle = handle;
   }
+  if (responseMode !== undefined) changes.response_mode = responseMode;
   if (!Object.keys(changes).length) throw new RequestError(400, 'Choose an AI user setting to change.');
   const { data, error } = await admin
     .from('room_ai_users')
@@ -2089,11 +2248,14 @@ async function updateAiUser(user: User, payload: Payload) {
     .eq('room_id', roomId)
     .select(AI_USER_FIELDS)
     .maybeSingle();
+  if (error?.code === '23505' && error?.constraint === 'room_ai_users_one_active_auto_responder_per_room') {
+    throw new RequestError(409, 'Only one enabled AI user can automatically reply in this community. Keep other AI users mention-only.');
+  }
   if (error?.code === '23505') throw new RequestError(409, 'That AI handle is already used in this room.');
   if (error || !data) throw new RequestError(404, 'That AI user could not be found.');
   await recordModeration(roomId, user.id, null,
     enabled === undefined ? 'ai_user_updated' : (enabled ? 'ai_user_enabled' : 'ai_user_disabled'),
-    { ai_user_id: aiUserId, handle: data.handle });
+    { ai_user_id: aiUserId, handle: data.handle, response_mode: data.response_mode });
   return { ai_user: data };
 }
 
@@ -2241,24 +2403,17 @@ async function removeFriend(user: User, payload: Payload) {
 async function getProfile(user: User, payload: Payload) {
   const target = await profileForUniqueId(requiredUniqueId(payload.uniqueId));
   if (!target) throw new RequestError(404, 'That profile could not be found.');
-  const isSelf = target.user_id === user.id;
-  if (!isSelf && target.profile_visibility === 'private') {
-    throw new RequestError(404, 'That profile could not be found.');
-  }
-
-  const { data: aliases, error } = (isSelf || target.show_aliases)
-    ? await admin
-      .from('profile_display_name_history')
-      .select('display_name, changed_at')
-      .eq('user_id', target.user_id)
-      .order('changed_at', { ascending: false })
-      .limit(12)
-    : { data: [], error: null };
+  const { data: aliases, error } = await admin
+    .from('profile_display_name_history')
+    .select('display_name, changed_at')
+    .eq('user_id', target.user_id)
+    .order('changed_at', { ascending: false })
+    .limit(12);
   if (error) throw new RequestError(500, 'Could not load that profile.');
 
   return {
     profile: {
-      ...publicProfile(target, isSelf),
+      ...publicProfile(target),
       aliases: (aliases ?? []).map((alias: Row) => ({
         display_name: alias.display_name,
         changed_at: alias.changed_at,
@@ -2445,9 +2600,18 @@ Deno.serve(async (request) => {
     action = typeof payload.action === 'string' ? payload.action : 'unknown';
     const user = await requireUser(request);
     await requireRegistered(user);
-    await touchActivity(user);
+    const deletionStatusAction = action === 'account_deletion_status';
+    const deletionStartAction = action === 'begin_account_deletion';
+    if (!deletionStatusAction && !deletionStartAction) {
+      await requireAccountNotPendingDeletion(user);
+      await touchActivity(user);
+    }
 
     switch (action) {
+      case 'account_deletion_status':
+        return json(request, await accountDeletionStatus(user));
+      case 'begin_account_deletion':
+        return json(request, await beginAccountDeletion(user));
       case 'bootstrap':
         return json(request, await listRooms(user));
       case 'service_status':

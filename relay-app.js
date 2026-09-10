@@ -20,17 +20,17 @@
         profileName: byId('profile-name'), profileUniqueId: byId('profile-unique-id'), profileAvatar: byId('profile-avatar'), railProfileInitials: byId('rail-profile-initials'),
         railButtons: [byId('nav-home'), byId('nav-inbox'), byId('nav-discover')], sidebarPageButtons: [byId('sidebar-home'), byId('sidebar-friends'), byId('sidebar-inbox'), byId('sidebar-discover')],
         inboxBadge: byId('inbox-badge'), friendRequestBadge: byId('friend-request-badge'), adminMetricsButton: byId('admin-metrics-button'),
-        relayHeader: byId('relay-header'), headerMark: byId('header-mark'), headerKicker: byId('header-kicker'), headerTitle: byId('header-title'), headerPeopleButton: byId('header-people-button'), headerSettingsButton: byId('header-settings-button'), headerSearchButton: byId('header-search-button'), headerGuideButton: byId('header-guide-button'),
+        relayHeader: byId('relay-header'), headerMark: byId('header-mark'), headerKicker: byId('header-kicker'), headerTitle: byId('header-title'), headerConnectedApp: byId('header-connected-app'), headerPeopleButton: byId('header-people-button'), headerSettingsButton: byId('header-settings-button'), headerSearchButton: byId('header-search-button'), headerGuideButton: byId('header-guide-button'),
         status: byId('relay-status'), announcer: byId('relay-announcer'), view: byId('relay-view'), people: byId('relay-people'), peopleRoomName: byId('people-room-name'), peopleContent: byId('people-content'), peopleDrawerScrim: byId('people-drawer-scrim'), mobileDrawerScrim: byId('mobile-drawer-scrim'), mobileRooms: byId('mobile-rooms'), mobileNavButtons: [byId('mobile-home'), byId('mobile-rooms'), byId('mobile-friends'), byId('mobile-create'), byId('mobile-inbox'), byId('mobile-profile')],
         roomDialog: byId('room-dialog'), roomForm: byId('room-form'), roomDialogTitle: byId('room-dialog-title'), roomDialogKicker: byId('room-dialog-kicker'), roomDialogMode: byId('room-dialog-mode'), roomCreateFields: byId('room-create-fields'), roomJoinFields: byId('room-join-fields'), roomNameInput: byId('room-name-input'), roomAccessInput: byId('room-access-input'), roomPasswordWrap: byId('room-password-wrap'), roomPasswordInput: byId('room-password-input'), roomColorsInput: byId('room-colors-input'), roomAssistantInput: byId('room-assistant-input'), roomAiUserInput: byId('room-ai-user-input'), joinRoomNameInput: byId('join-room-name-input'), joinRoomPasswordInput: byId('join-room-password-input'), roomDialogError: byId('room-dialog-error'), submitRoomDialog: byId('submit-room-dialog'),
-        profileDialog: byId('profile-dialog'), profileForm: byId('profile-form'), profileDialogAvatar: byId('profile-dialog-avatar'), profileDialogCurrentName: byId('profile-dialog-current-name'), profileDialogCurrentId: byId('profile-dialog-current-id'), profileDisplayName: byId('profile-display-name-input'), profileColor: byId('profile-color-input'), profileShowCreated: byId('profile-show-created-input'), profileShowAliases: byId('profile-show-aliases-input'), profileVisibility: byId('profile-visibility-input'), profileError: byId('profile-dialog-error'), appConnectionPanel: byId('app-connection-panel'), appConnectionName: byId('app-connection-name'), appConnectionRoom: byId('app-connection-room'), appConnectionChannel: byId('app-connection-channel'), appConnectionTyping: byId('app-connection-typing'), appConnectionCreate: byId('app-connection-create'), appConnectionList: byId('app-connection-list'), appPairingDialog: byId('app-pairing-dialog'), appPairingCode: byId('app-pairing-code'), appPairingError: byId('app-pairing-error'), platformAdminPanel: byId('platform-admin-panel'), platformAdminList: byId('platform-admin-list'), platformAdminAssign: byId('platform-admin-assign'), platformAdminUniqueId: byId('platform-admin-unique-id'),
+        profileDialog: byId('profile-dialog'), profileForm: byId('profile-form'), profileDialogAvatar: byId('profile-dialog-avatar'), profileDialogCurrentName: byId('profile-dialog-current-name'), profileDialogCurrentId: byId('profile-dialog-current-id'), profileDisplayName: byId('profile-display-name-input'), profileColor: byId('profile-color-input'), profileShowCreated: byId('profile-show-created-input'), profileShowAliases: byId('profile-show-aliases-input'), profileVisibility: byId('profile-visibility-input'), profileError: byId('profile-dialog-error'), appPairingDialog: byId('app-pairing-dialog'), appPairingCode: byId('app-pairing-code'), appPairingError: byId('app-pairing-error'), platformAdminPanel: byId('platform-admin-panel'), platformAdminList: byId('platform-admin-list'), platformAdminAssign: byId('platform-admin-assign'), platformAdminUniqueId: byId('platform-admin-unique-id'),
         profileViewDialog: byId('profile-view-dialog'), profileViewContent: byId('profile-view-content'), profileViewError: byId('profile-view-error'),
         directDialog: byId('direct-dialog'), directSearch: byId('direct-search-input'), directPickerList: byId('direct-picker-list'),
         channelDialog: byId('channel-dialog'), channelForm: byId('channel-form'), channelDialogKicker: byId('channel-dialog-kicker'), channelDialogTitle: byId('channel-dialog-title'), channelDialogMode: byId('channel-dialog-mode'), channelNameFields: byId('channel-name-fields'), channelNameInput: byId('channel-name-input'), channelArchiveFields: byId('channel-archive-fields'), channelDialogError: byId('channel-dialog-error'), channelArchiveAction: byId('channel-archive-action'), submitChannelDialog: byId('submit-channel-dialog'),
         editMessageDialog: byId('edit-message-dialog'), editMessageForm: byId('edit-message-form'), editMessageBody: byId('edit-message-body'), editMessageError: byId('edit-message-error'), saveEditMessage: byId('save-edit-message-dialog'),
         reactionDialog: byId('reaction-dialog'), reactionOptions: byId('reaction-options'), reactionError: byId('reaction-error'),
         commandDialog: byId('command-dialog'), commandInput: byId('command-input'), commandResults: byId('command-results'),
-        settingsDialog: byId('settings-dialog'), settingsForm: byId('settings-form'), settingsPermissionNote: byId('settings-permission-note'), settingsRoomName: byId('settings-room-name'), settingsRoomAccess: byId('settings-room-access'), settingsPasswordWrap: byId('settings-password-wrap'), settingsRoomPassword: byId('settings-room-password'), settingsRoomColors: byId('settings-room-colors'), settingsRoomAssistant: byId('settings-room-assistant'), settingsRoomAiUser: byId('settings-room-ai-user'), settingsTypingPreview: byId('settings-typing-preview'), settingsError: byId('settings-dialog-error'), saveSettings: byId('save-settings-dialog'), aiUserManagement: byId('ai-user-management'), aiUserList: byId('ai-user-list'), aiUserDisplayName: byId('ai-user-display-name'), aiUserHandle: byId('ai-user-handle'), addAiUser: byId('add-ai-user'), roomSafetyManagement: byId('room-safety-management'), roomBanList: byId('room-ban-list'), roomActivityManagement: byId('room-activity-management'), roomActivityList: byId('room-activity-list'), leaveRoomPanel: byId('leave-room-panel'), hostDeleteRoomPanel: byId('host-delete-room-panel'), platformCloseRoomPanel: byId('platform-close-room-panel'), platformCloseReason: byId('platform-close-reason'),
+        settingsDialog: byId('settings-dialog'), settingsForm: byId('settings-form'), settingsPermissionNote: byId('settings-permission-note'), settingsRoomName: byId('settings-room-name'), settingsRoomAccess: byId('settings-room-access'), settingsPasswordWrap: byId('settings-password-wrap'), settingsRoomPassword: byId('settings-room-password'), settingsRoomColors: byId('settings-room-colors'), settingsRoomAssistant: byId('settings-room-assistant'), settingsRoomAiUser: byId('settings-room-ai-user'), settingsTypingPreview: byId('settings-typing-preview'), settingsError: byId('settings-dialog-error'), saveSettings: byId('save-settings-dialog'), aiUserManagement: byId('ai-user-management'), aiUserList: byId('ai-user-list'), aiUserDisplayName: byId('ai-user-display-name'), aiUserHandle: byId('ai-user-handle'), aiUserResponseMode: byId('ai-user-response-mode'), addAiUser: byId('add-ai-user'), connectedAppManagement: byId('connected-app-management'), connectedAppName: byId('connected-app-name'), connectedAppScope: byId('connected-app-scope'), connectedAppMessages: byId('connected-app-messages'), connectedAppMembers: byId('connected-app-members'), connectedAppTyping: byId('connected-app-typing'), connectedAppDrafts: byId('connected-app-drafts'), connectedAppAiReplies: byId('connected-app-ai-replies'), connectedAppCreate: byId('connected-app-create'), connectedAppList: byId('connected-app-list'), roomSafetyManagement: byId('room-safety-management'), roomBanList: byId('room-ban-list'), roomActivityManagement: byId('room-activity-management'), roomActivityList: byId('room-activity-list'), leaveRoomPanel: byId('leave-room-panel'), hostDeleteRoomPanel: byId('host-delete-room-panel'), platformCloseRoomPanel: byId('platform-close-room-panel'), platformCloseReason: byId('platform-close-reason'),
         metricsDialog: byId('metrics-dialog'), metricsGrid: byId('metrics-grid'), guideDialog: byId('guide-dialog'), guideContent: byId('guide-content')
     };
 
@@ -54,8 +54,11 @@
         serviceStatus: null,
         siteRole: null,
         isSiteAdmin: false,
-        appConnections: [],
-        appConnectionLoadToken: 0,
+        roomAppConnectionsByRoom: new Map(),
+        roomAppConnectionLoadToken: 0,
+        profileSaveTimer: null,
+        profileSaveInFlight: false,
+        profileSaveQueued: false,
         members: [],
         peopleRoomId: null,
         authMode: 'sign-in',
@@ -177,8 +180,12 @@
         state.serviceStatus = null;
         state.siteRole = null;
         state.isSiteAdmin = false;
-        state.appConnections = [];
-        state.appConnectionLoadToken += 1;
+        state.roomAppConnectionsByRoom.clear();
+        state.roomAppConnectionLoadToken += 1;
+        if (state.profileSaveTimer) window.clearTimeout(state.profileSaveTimer);
+        state.profileSaveTimer = null;
+        state.profileSaveInFlight = false;
+        state.profileSaveQueued = false;
         state.members = [];
         state.peopleRoomId = null;
         state.aiUsersByRoom.clear();
@@ -393,10 +400,13 @@
                 uniqueId: directPeer.unique_id ?? null
             } : null,
             accessMode: remote.access_mode === 'public' ? 'public' : 'private',
-            assistantEnabled: Boolean(remote.assistant_enabled),
-            aiUserEnabled: Boolean(remote.ai_user_enabled),
-            allowAuthorColors: Boolean(remote.allow_author_colors),
-            typingPreviewEnabled: Boolean(remote.typing_preview_enabled),
+            // These are platform-wide Relay policies rather than per-room switches.
+            assistantEnabled: true,
+            aiUserEnabled: true,
+            allowAuthorColors: true,
+            // Raw drafts are available only to explicitly scoped Connected Apps;
+            // they are never shown in Relay's regular typing indicator.
+            typingPreviewEnabled: false,
             memberRole: remote.member_role ?? 'member',
             capabilities: remote.capabilities ?? {},
             channels,
@@ -451,6 +461,13 @@
             authorAccountKind: accountKind,
             authorColor: remote.author_color_key ?? 'sky',
             messageKind: remote.message_kind ?? 'user',
+            replyToMessageId: remote.reply_to_message_id ?? null,
+            aiProvenance: remote?.ai_provenance && typeof remote.ai_provenance === 'object'
+                ? {
+                    provider: normalizeText(remote.ai_provenance.provider).slice(0, 80),
+                    model: normalizeText(remote.ai_provenance.model).slice(0, 120)
+                }
+                : null,
             body: remote.body ?? '',
             createdAt: remote.created_at ?? new Date().toISOString(),
             editedAt: remote.edited_at ?? null,
@@ -615,6 +632,9 @@
         });
         control.append(element('span', { className: 'room-glyph', text: glyph }), element('span', { className: 'room-name', text: room.name }));
         if (room.accessMode === 'private' && room.kind !== 'direct') control.append(element('span', { className: 'room-lock', text: '◈', title: 'Private room', 'aria-hidden': 'true' }));
+        if (room.kind === 'community' && roomAppInstallations(room).some((installation) => installation.status === 'active')) {
+            control.append(element('span', { className: 'connected-app-marker', text: '↗', title: 'Connected App active', 'aria-hidden': 'true' }));
+        }
         if (unread) control.append(element('b', { className: 'room-unread', text: unread > 99 ? '99+' : String(unread), 'aria-hidden': 'true' }));
         return control;
     }
@@ -633,6 +653,9 @@
                 + (unread ? ', ' + unread + ' unread message' + (unread === 1 ? '' : 's') : ''),
             onClick: () => void selectChannel(room.id, channel.id)
         });
+        if (activeRoomAppInstallations(room, channel).length) {
+            control.append(element('span', { className: 'connected-app-marker', text: '↗', title: 'Connected App active', 'aria-hidden': 'true' }));
+        }
         row.append(control);
         if (unread) row.append(element('b', { className: 'room-unread channel-unread', text: unread > 99 ? '99+' : String(unread), 'aria-hidden': 'true' }));
         if (!archived && roomCapabilities(room).can_manage_channels) {
@@ -842,6 +865,11 @@
         dom.headerMark.textContent = mark;
         dom.headerPeopleButton.hidden = !room;
         dom.headerSettingsButton.hidden = !room;
+        const activeApps = room ? activeRoomAppInstallations(room, activeChannel(room)) : [];
+        dom.headerConnectedApp.hidden = activeApps.length === 0;
+        dom.headerConnectedApp.textContent = activeApps.length === 1
+            ? 'App connected'
+            : activeApps.length + ' apps connected';
     }
 
     function renderView(options = {}) {
@@ -1170,6 +1198,16 @@
         });
     }
 
+    function renderReplyContext(message) {
+        if (!message.replyToMessageId) return null;
+        const target = messagesFor(message.roomId, message.channelId)
+            .find((candidate) => candidate.id === message.replyToMessageId);
+        const text = target
+            ? 'Replying to ' + target.authorDisplayName
+            : 'Replying to a message';
+        return element('div', { className: 'message-reply-context', text });
+    }
+
     function renderMessageGroup(message) {
         const authorColor = COLOR_VALUES[message.authorColor] ?? COLOR_VALUES.slate;
         const group = element('article', { className: 'message-group' });
@@ -1183,9 +1221,12 @@
         if (message.editedAt) meta.append(element('span', { className: 'message-edited-label', text: 'edited' }));
         if (message.messageKind === 'ai_user') meta.append(element('span', { className: 'message-kind-label', text: 'AI USER' }));
         if (message.authorAccountKind === 'legacy') meta.append(element('span', { className: 'message-kind-label', text: 'ARCHIVED ACCOUNT' }));
+        body.append(meta);
+        const replyContext = renderReplyContext(message);
+        if (replyContext) body.append(replyContext);
         const actions = renderMessageActions(message);
-        if (actions) meta.append(actions);
-        body.append(meta, element('p', { className: 'message-text', text: message.body }));
+        if (actions) body.append(actions);
+        body.append(element('p', { className: 'message-text', text: message.body }));
         const reactions = renderMessageReactions(message);
         if (reactions) body.append(reactions);
         group.append(avatar, body);
@@ -1195,10 +1236,10 @@
     function renderContinuation(message) {
         const line = element('article', { className: 'message-group message-continuation' });
         const messageLine = element('div', { className: 'message-line' });
-        messageLine.append(element('p', { className: 'message-text', text: message.body }));
-        if (message.editedAt) messageLine.append(element('span', { className: 'message-edited-label', text: 'edited' }));
         const actions = renderMessageActions(message);
         if (actions) messageLine.append(actions);
+        messageLine.append(element('p', { className: 'message-text', text: message.body }));
+        if (message.editedAt) messageLine.append(element('span', { className: 'message-edited-label', text: 'edited' }));
         const body = element('div', { className: 'message-body' }, messageLine);
         const reactions = renderMessageReactions(message);
         if (reactions) body.append(reactions);
@@ -1222,19 +1263,18 @@
         const entries = typingEntries(room.id, channel?.id ?? null);
         if (!entries.length) return '';
         const names = entries.map((entry) => entry.displayName).slice(0, 3);
-        const nameText = names.length === 1 ? names[0]
+        const remaining = Math.max(0, entries.length - names.length);
+        const listedNames = names.length === 1 ? names[0]
             : names.length === 2 ? names[0] + ' and ' + names[1]
                 : names.slice(0, -1).join(', ') + ', and ' + names.at(-1);
+        const nameText = remaining
+            ? listedNames + ', and ' + remaining + ' other' + (remaining === 1 ? '' : 's')
+            : listedNames;
         const singleEntry = entries.length === 1 ? entries[0] : null;
-        const preview = room.typingPreviewEnabled && singleEntry
-            ? String(singleEntry.preview ?? '').trim()
-            : '';
         const sourceSuffix = singleEntry?.sourceAppName
             ? ' via ' + singleEntry.sourceAppName
             : '';
-        return preview
-            ? nameText + ' is typing' + sourceSuffix + ': “' + preview + '”'
-            : nameText + (entries.length === 1 ? ' is typing' + sourceSuffix + '…' : ' are typing…');
+        return nameText + (entries.length === 1 ? ' is typing' + sourceSuffix + '…' : ' are typing…');
     }
 
     function renderTypingIndicator(room, channel) {
@@ -1263,26 +1303,59 @@
     function receiveTyping(room, channel, payload) {
         if (!payload || typeof payload !== 'object') return;
         if (channel?.id && payload.channel_id && payload.channel_id !== channel.id) return;
-        const uniqueId = typeof payload.sender_unique_id === 'string' ? payload.sender_unique_id.trim().toUpperCase() : '';
         const typing = payload.typing;
-        if (!/^U-[0-9A-F]{12}$/.test(uniqueId) || typeof typing !== 'boolean' || uniqueId === state.profile?.uniqueId) return;
-        const member = knownTypingMember(room, uniqueId);
-        if (!member) return;
+        if (typeof typing !== 'boolean') return;
+
+        const protocolVersion = Number(payload.v) || 1;
+        const actorType = protocolVersion >= 2 && typeof payload.actor_type === 'string'
+            ? payload.actor_type
+            : 'member';
+        const uniqueId = typeof payload.sender_unique_id === 'string' ? payload.sender_unique_id.trim().toUpperCase() : '';
+        let entryKey = '';
+        let displayName = '';
+        let sourceAppName = '';
+
+        if (actorType === 'member') {
+            if (!/^U-[0-9A-F]{12}$/.test(uniqueId) || uniqueId === state.profile?.uniqueId) return;
+            const member = knownTypingMember(room, uniqueId);
+            // Version 2 events are emitted only by the server-side Relay
+            // bridge. Prefer its canonical display name, but retain the local
+            // member directory as a safe fallback while it is still loading.
+            displayName = normalizeText(payload.display_name) || member?.display_name || '';
+            if (!displayName) return;
+            entryKey = 'member:' + uniqueId;
+            if (protocolVersion < 2) {
+                if (!member) return;
+                sourceAppName = payload.source === 'external'
+                    && typeof payload.source_app_name === 'string'
+                    ? normalizeText(payload.source_app_name).slice(0, 48)
+                    : '';
+            }
+        } else if (actorType === 'ai_user') {
+            const actorId = typeof payload.actor_id === 'string' ? payload.actor_id.trim() : '';
+            displayName = normalizeText(payload.display_name).slice(0, 40);
+            if (!actorId || !displayName) return;
+            entryKey = 'ai:' + actorId;
+        } else if (actorType === 'connected_app') {
+            const actorId = typeof payload.actor_id === 'string' ? payload.actor_id.trim() : '';
+            displayName = normalizeText(payload.display_name).slice(0, 80);
+            if (!actorId || !displayName) return;
+            entryKey = 'app:' + actorId;
+            sourceAppName = 'connected app';
+        } else {
+            return;
+        }
+
         const key = conversationKey(room.id, channel?.id ?? null);
         const entries = state.typingByRoom.get(key) ?? new Map();
         if (!typing) {
-            entries.delete(uniqueId);
+            entries.delete(entryKey);
         } else {
-            const preview = room.typingPreviewEnabled && typeof payload.preview === 'string'
-                ? payload.preview.trim().slice(0, 240)
-                : '';
-            const sourceAppName = payload.source === 'external'
-                && typeof payload.source_app_name === 'string'
-                ? normalizeText(payload.source_app_name).slice(0, 48)
-                : '';
-            entries.set(uniqueId, {
-                displayName: member.display_name ?? 'Relay member',
-                preview,
+            entries.set(entryKey, {
+                displayName,
+                // Connected Apps may receive an opted-in draft server-side, but
+                // the regular Relay UI deliberately never renders raw drafts.
+                preview: '',
                 sourceAppName,
                 expiresAt: Date.now() + 1_800
             });
@@ -1303,18 +1376,25 @@
         const channelId = channel?.id ?? null;
         clearTypingTimer(state.typingSendTimers, room.id, channelId);
         const typing = !forceStop && Boolean(String(value ?? '').trim());
+        const draft = typing && shouldShareConnectedAppDraft(room, channel)
+            ? String(value ?? '').trim().slice(0, 240)
+            : '';
         const payload = {
-            sender_unique_id: state.profile?.uniqueId,
+            // The bridge derives the actor identity from the signed-in session.
+            // A raw sender ID must never be trusted from the browser.
             typing,
-            ...(typing && room.typingPreviewEnabled
-                ? { preview: String(value ?? '').trim().slice(0, 240) }
+            ...(draft
+                ? { preview: draft }
                 : {})
         };
         try {
             if (typeof state.cloud?.publishChannelTyping === 'function') {
                 await state.cloud.publishChannelTyping(room.remoteId, channelId, payload);
             } else {
-                await state.cloud?.publishTyping(room.remoteId, payload, channelId);
+                await state.cloud?.publishTyping(room.remoteId, {
+                    ...payload,
+                    sender_unique_id: state.profile?.uniqueId
+                }, channelId);
             }
         } catch (error) {
             // Typing is intentionally best-effort. A failed ephemeral update
@@ -1636,11 +1716,19 @@
             showApp();
             await Promise.all([loadFriends(true), loadInbox(true), loadServiceStatus(true)]);
             renderAll();
+            // Show Connected App markers for every community, not only the
+            // first room the member opens. This is deliberately background
+            // work so the signed-in transition remains immediate.
+            void loadAllRoomAppConnections();
             startHeartbeat();
             if (state.route === 'room' && activeRoom()) await loadRoom(activeRoom());
             setStatus('');
         } catch (error) {
             clearAppState();
+            if (Number(error?.status) === 410) {
+                showAuth('sign-in', 'This account is scheduled for deletion. Its messages are hidden now and the retained data will be permanently erased after the 30-day hold.');
+                return;
+            }
             showAuth('sign-in', 'Relay could not load your account. ' + errorMessage(error));
         }
     }
@@ -1908,6 +1996,7 @@
             state.cursorsByRoom.set(key, history);
             void state.store?.saveActiveRoom(room.id, channelId);
             renderAll({ room: { scrollBehavior: 'bottom' } });
+            if (room.kind === 'community') void loadRoomAppConnections(room, true);
             scheduleChannelRead(room, channel, 0);
             if (history.next) {
                 setStatus('Loading earlier messages… ' + initialPage.length + ' loaded');
@@ -2072,9 +2161,14 @@
         dom.roomDialogTitle.textContent = isCreate ? 'Create a room' : 'Join a room';
         dom.submitRoomDialog.textContent = isCreate ? 'Create room' : 'Join room';
         dom.roomColorsInput.checked = true;
+        dom.roomAssistantInput.checked = true;
+        dom.roomAiUserInput.checked = true;
         updateRoomPasswordVisibility();
         if (!dom.roomDialog.open) dom.roomDialog.showModal();
-        window.setTimeout(() => (isCreate ? dom.roomNameInput : dom.joinRoomNameInput).focus(), 0);
+        // Avoid opening a phone keyboard just by opening a room dialog.
+        if (!window.matchMedia('(max-width: 760px)').matches) {
+            window.setTimeout(() => (isCreate ? dom.roomNameInput : dom.joinRoomNameInput).focus(), 0);
+        }
     }
 
     function updateRoomPasswordVisibility() {
@@ -2098,9 +2192,9 @@
                     name: requestedName,
                     accessMode,
                     password,
-                    allowAuthorColors: dom.roomColorsInput.checked,
-                    assistantEnabled: dom.roomAssistantInput.checked,
-                    aiUserEnabled: dom.roomAiUserInput.checked
+                    allowAuthorColors: true,
+                    assistantEnabled: true,
+                    aiUserEnabled: true
                 });
                 const room = mapRoom(result.room ?? result);
                 state.rooms = [room, ...state.rooms.filter((candidate) => candidate.id !== room.id)];
@@ -2125,191 +2219,6 @@
         }
     }
 
-    function appConnectionRooms() {
-        return state.rooms.filter((room) => room.kind === 'community'
-            && !room.archived
-            && Array.isArray(room.channels)
-            && room.channels.some((channel) => !channel.archived && !channel.isHidden));
-    }
-
-    function populateAppConnectionChannels() {
-        const room = state.rooms.find((candidate) => candidate.id === dom.appConnectionRoom.value);
-        const previous = dom.appConnectionChannel.value;
-        const channels = room?.channels?.filter((channel) => !channel.archived && !channel.isHidden) ?? [];
-        dom.appConnectionChannel.replaceChildren();
-        for (const channel of channels) {
-            const option = element('option', {
-                value: channel.id,
-                text: '#' + channel.name
-            });
-            dom.appConnectionChannel.append(option);
-        }
-        if (channels.some((channel) => channel.id === previous)) {
-            dom.appConnectionChannel.value = previous;
-        }
-        const available = Boolean(room && channels.length);
-        dom.appConnectionChannel.disabled = !available;
-        dom.appConnectionCreate.disabled = !available;
-    }
-
-    function populateAppConnectionRooms() {
-        const rooms = appConnectionRooms();
-        const previous = dom.appConnectionRoom.value;
-        dom.appConnectionRoom.replaceChildren();
-        if (!rooms.length) {
-            dom.appConnectionRoom.append(element('option', {
-                value: '',
-                text: 'Join a community before pairing an app'
-            }));
-            dom.appConnectionRoom.disabled = true;
-            populateAppConnectionChannels();
-            return;
-        }
-        dom.appConnectionRoom.disabled = false;
-        for (const room of rooms) {
-            dom.appConnectionRoom.append(element('option', {
-                value: room.id,
-                text: room.name
-            }));
-        }
-        if (rooms.some((room) => room.id === previous)) dom.appConnectionRoom.value = previous;
-        populateAppConnectionChannels();
-    }
-
-    function appConnectionStatusCopy(connection) {
-        if (connection.status === 'active') {
-            return connection.last_used_at
-                ? 'Active · last used ' + formatDate(connection.last_used_at)
-                : 'Active · waiting for the app';
-        }
-        if (connection.status === 'pending') {
-            const expiresAt = connection.pairing_expires_at;
-            return expiresAt && new Date(expiresAt).getTime() > Date.now()
-                ? 'Pairing code expires ' + formatDate(expiresAt)
-                : 'Pairing code expired';
-        }
-        return 'Revoked';
-    }
-
-    function renderAppConnections() {
-        dom.appConnectionList.replaceChildren();
-        if (!state.appConnections.length) {
-            dom.appConnectionList.append(element('p', {
-                className: 'field-help',
-                text: 'No apps are connected yet.'
-            }));
-            return;
-        }
-        for (const connection of state.appConnections) {
-            const connectionId = typeof connection.connection_id === 'string' ? connection.connection_id : '';
-            if (!connectionId) continue;
-            const row = element('article', { className: 'app-connection-row' });
-            const copy = element('div', { className: 'person-row-copy' });
-            copy.append(
-                element('strong', { text: connection.app_name ?? 'Connected app' }),
-                element('small', {
-                    text: (connection.room_name ?? 'Community')
-                        + ' · #'
-                        + (connection.channel_name ?? 'channel')
-                }),
-                element('small', { text: appConnectionStatusCopy(connection) })
-            );
-
-            const controls = element('div', { className: 'app-connection-controls' });
-            const toggleLabel = element('label', { className: 'switch-row compact-switch' });
-            const toggle = document.createElement('input');
-            toggle.type = 'checkbox';
-            toggle.checked = connection.typing_enabled === true;
-            toggle.disabled = connection.status === 'revoked';
-            toggle.addEventListener('change', () => void setAppConnectionTyping(connection, toggle.checked));
-            toggleLabel.append(toggle, element('span', { text: 'Typing' }));
-            controls.append(toggleLabel);
-            if (connection.status !== 'revoked') {
-                controls.append(button('Revoke', 'small-button danger', () => void revokeAppConnection(connection)));
-            }
-            row.append(copy, controls);
-            dom.appConnectionList.append(row);
-        }
-    }
-
-    async function loadAppConnections(quiet = false) {
-        if (!state.auth.userId || typeof state.cloud?.listExternalAppConnections !== 'function') return;
-        const token = ++state.appConnectionLoadToken;
-        try {
-            const result = await state.cloud.listExternalAppConnections();
-            if (token !== state.appConnectionLoadToken || !state.auth.userId) return;
-            state.appConnections = Array.isArray(result?.connections) ? result.connections : [];
-            renderAppConnections();
-        } catch (error) {
-            if (!quiet) dom.profileError.textContent = errorMessage(error);
-        }
-    }
-
-    async function createAppPairing() {
-        const room = state.rooms.find((candidate) => candidate.id === dom.appConnectionRoom.value);
-        const channelId = dom.appConnectionChannel.value;
-        const appName = normalizeText(dom.appConnectionName.value);
-        if (!room || !channelId) {
-            dom.profileError.textContent = 'Choose a community and visible channel first.';
-            return;
-        }
-        if (!appName) {
-            dom.profileError.textContent = 'Give the app a name first.';
-            return;
-        }
-        dom.profileError.textContent = '';
-        dom.appConnectionCreate.disabled = true;
-        try {
-            const result = await state.cloud.createExternalAppPairing({
-                roomId: room.remoteId,
-                channelId,
-                appName,
-                typingEnabled: dom.appConnectionTyping.checked
-            });
-            const pairingCode = typeof result?.pairing_code === 'string' ? result.pairing_code : '';
-            if (!pairingCode) throw new Error('Relay could not create a pairing code.');
-            dom.appPairingCode.value = pairingCode;
-            dom.appPairingError.textContent = '';
-            if (!dom.appPairingDialog.open) dom.appPairingDialog.showModal();
-            dom.appConnectionName.value = '';
-            await loadAppConnections(true);
-            setStatus('One-time pairing code created.');
-        } catch (error) {
-            dom.profileError.textContent = errorMessage(error);
-        } finally {
-            populateAppConnectionChannels();
-        }
-    }
-
-    async function setAppConnectionTyping(connection, typingEnabled) {
-        const connectionId = typeof connection?.connection_id === 'string' ? connection.connection_id : '';
-        if (!connectionId) return;
-        try {
-            await state.cloud.setExternalAppConnectionTyping({
-                connectionId,
-                typingEnabled: Boolean(typingEnabled)
-            });
-            await loadAppConnections(true);
-            setStatus(typingEnabled ? 'Live typing enabled for that app.' : 'Live typing paused for that app.');
-        } catch (error) {
-            dom.profileError.textContent = errorMessage(error);
-            await loadAppConnections(true);
-        }
-    }
-
-    async function revokeAppConnection(connection) {
-        const connectionId = typeof connection?.connection_id === 'string' ? connection.connection_id : '';
-        const name = connection?.app_name ?? 'this app';
-        if (!connectionId || !window.confirm('Revoke ' + name + '? It will lose access immediately.')) return;
-        try {
-            await state.cloud.revokeExternalAppConnection({ connectionId });
-            await loadAppConnections(true);
-            setStatus('Connected app revoked.');
-        } catch (error) {
-            dom.profileError.textContent = errorMessage(error);
-        }
-    }
-
     async function copyAppPairingCode() {
         const code = dom.appPairingCode.value;
         if (!code) return;
@@ -2327,6 +2236,203 @@
         if (dom.appPairingDialog.open) dom.appPairingDialog.close();
     }
 
+    // Relay Connect v2 belongs to a community, not a personal profile. The
+    // browser stores only the display-safe installation status; pairing codes
+    // and opaque app tokens never enter state or local storage.
+    function roomAppInstallations(room = activeRoom()) {
+        if (!room || room.kind !== 'community') return [];
+        return state.roomAppConnectionsByRoom.get(room.id) ?? [];
+    }
+
+    function installationAllowsChannel(installation, channel) {
+        if (!installation || installation.status !== 'active' || !channel?.id) return false;
+        if (installation.access_mode === 'community') return true;
+        return Array.isArray(installation.channel_ids) && installation.channel_ids.includes(channel.id);
+    }
+
+    function activeRoomAppInstallations(room = activeRoom(), channel = activeChannel(room)) {
+        return roomAppInstallations(room).filter((installation) => installationAllowsChannel(installation, channel));
+    }
+
+    function shouldShareConnectedAppDraft(room, channel = activeChannel(room)) {
+        return activeRoomAppInstallations(room, channel).some((installation) => (
+            Array.isArray(installation.scopes) && installation.scopes.includes('live_drafts')
+        ));
+    }
+
+    function connectedAppScopeCopy(installation) {
+        if (installation.access_mode === 'community') return 'Entire community';
+        const count = Math.max(0, Number(installation.channel_count) || 0);
+        return count === 1 ? '1 selected channel' : count + ' selected channels';
+    }
+
+    function connectedAppDurationCopy(installation) {
+        if (installation.status === 'pending') {
+            const expiresAt = installation.pairing_expires_at;
+            return expiresAt && new Date(expiresAt).getTime() > Date.now()
+                ? 'Pairing code expires ' + formatDate(expiresAt)
+                : 'Pairing code expired';
+        }
+        if (installation.status === 'revoked') return 'Disconnected';
+        const started = new Date(installation.activated_at ?? installation.created_at ?? 0).getTime();
+        if (!Number.isFinite(started) || started <= 0) return 'Connected';
+        const seconds = Math.max(0, Math.floor((Date.now() - started) / 1000));
+        if (seconds < 60) return 'Connected just now';
+        const minutes = Math.floor(seconds / 60);
+        if (minutes < 60) return 'Connected for ' + minutes + ' min';
+        const hours = Math.floor(minutes / 60);
+        if (hours < 48) return 'Connected for ' + hours + ' hr';
+        return 'Connected for ' + Math.floor(hours / 24) + ' days';
+    }
+
+    function connectedAppPermissionLabel(scope) {
+        return {
+            status: 'status',
+            context: 'context',
+            history: 'history',
+            messages: 'messages',
+            members: 'members',
+            typing: 'typing',
+            live_drafts: 'live drafts'
+        }[scope] ?? String(scope ?? 'access');
+    }
+
+    function renderRoomAppConnections(room = activeRoom()) {
+        if (!dom.connectedAppList || !room || room.kind !== 'community') return;
+        const installations = roomAppInstallations(room);
+        const canManage = Boolean(roomCapabilities(room).can_edit_room);
+        dom.connectedAppList.replaceChildren();
+
+        if (!installations.length) {
+            dom.connectedAppList.append(element('p', {
+                className: 'field-help',
+                text: canManage
+                    ? 'No Connected Apps are installed in this community.'
+                    : 'No Connected Apps are active in this community.'
+            }));
+            return;
+        }
+
+        for (const installation of installations) {
+            const installationId = typeof installation.installation_id === 'string' ? installation.installation_id : '';
+            const row = element('article', { className: 'connected-app-row' });
+            const copy = element('div', { className: 'person-row-copy' });
+            copy.append(
+                element('strong', { text: installation.app_name ?? 'Connected App' }),
+                element('small', { text: connectedAppScopeCopy(installation) + ' · ' + connectedAppDurationCopy(installation) })
+            );
+            const chips = element('div');
+            for (const scope of Array.isArray(installation.scopes) ? installation.scopes : []) {
+                chips.append(element('span', { className: 'connected-app-chip', text: connectedAppPermissionLabel(scope) }));
+            }
+            copy.append(chips);
+            row.append(copy);
+            if (canManage && installation.status !== 'revoked' && installationId) {
+                row.append(button('Disconnect', 'small-button danger', () => void revokeRoomAppInstallation(room, installation)));
+            }
+            dom.connectedAppList.append(row);
+        }
+    }
+
+    async function loadRoomAppConnections(room = activeRoom(), quiet = false) {
+        if (!room || room.kind !== 'community' || typeof state.cloud?.listRelayConnectInstallations !== 'function') return;
+        const token = ++state.roomAppConnectionLoadToken;
+        try {
+            const result = await state.cloud.listRelayConnectInstallations(room.remoteId);
+            if (token !== state.roomAppConnectionLoadToken || state.auth.userId == null) return;
+            state.roomAppConnectionsByRoom.set(room.id, Array.isArray(result?.installations) ? result.installations : []);
+            if (activeRoom()?.id === room.id) {
+                renderRoomAppConnections(room);
+                renderSidebar();
+                renderHeader();
+            }
+        } catch (error) {
+            if (!quiet && dom.settingsError) dom.settingsError.textContent = errorMessage(error);
+        }
+    }
+
+    async function loadAllRoomAppConnections() {
+        const communities = state.rooms.filter((room) => room.kind === 'community' && !room.archived);
+        for (const room of communities) {
+            if (!state.auth.userId) return;
+            await loadRoomAppConnections(room, true);
+        }
+    }
+
+    function connectedAppScopesFromForm() {
+        // AI reply provenance travels with message records; it is not a
+        // separate hidden permission that could silently widen access.
+        const wantsMessages = dom.connectedAppMessages.checked;
+        const scopes = ['status', 'context'];
+        if (wantsMessages) scopes.push('history', 'messages');
+        if (dom.connectedAppMembers.checked) scopes.push('members');
+        if (dom.connectedAppTyping.checked || dom.connectedAppDrafts.checked) scopes.push('typing');
+        if (dom.connectedAppDrafts.checked) scopes.push('live_drafts');
+        return scopes;
+    }
+
+    function resetConnectedAppForm() {
+        // Draft text is unusually sensitive, so every installation starts from
+        // a fresh least-privilege form. A previous app's consent must never
+        // silently carry into a new pairing.
+        dom.connectedAppName.value = '';
+        dom.connectedAppScope.value = 'channel';
+        dom.connectedAppMessages.checked = true;
+        dom.connectedAppMembers.checked = true;
+        dom.connectedAppTyping.checked = true;
+        dom.connectedAppDrafts.checked = false;
+        dom.connectedAppAiReplies.checked = false;
+    }
+
+    async function createRoomAppPairing() {
+        const room = activeRoom();
+        const channel = activeChannel(room);
+        if (!room || room.kind !== 'community' || !roomCapabilities(room).can_edit_room) return;
+        const appName = normalizeText(dom.connectedAppName.value);
+        if (!appName) { dom.settingsError.textContent = 'Give the Connected App a name first.'; return; }
+        const accessMode = dom.connectedAppScope.value === 'community' ? 'community' : 'channels';
+        if (accessMode === 'channels' && !channel?.id) {
+            dom.settingsError.textContent = 'Open a text channel before connecting an app to it.';
+            return;
+        }
+        dom.settingsError.textContent = '';
+        dom.connectedAppCreate.disabled = true;
+        try {
+            const result = await state.cloud.createRelayConnectInstallation({
+                roomId: room.remoteId,
+                appName,
+                accessMode,
+                channelIds: accessMode === 'channels' ? [channel.id] : [],
+                scopes: connectedAppScopesFromForm()
+            });
+            const pairingCode = typeof result?.pairing_code === 'string' ? result.pairing_code : '';
+            if (!pairingCode) throw new Error('Relay could not create a pairing code.');
+            dom.appPairingCode.value = pairingCode;
+            dom.appPairingError.textContent = '';
+            if (!dom.appPairingDialog.open) dom.appPairingDialog.showModal();
+            resetConnectedAppForm();
+            await loadRoomAppConnections(room, true);
+            setStatus('One-time Connected App pairing code created.');
+        } catch (error) {
+            dom.settingsError.textContent = errorMessage(error);
+        } finally {
+            dom.connectedAppCreate.disabled = false;
+        }
+    }
+
+    async function revokeRoomAppInstallation(room, installation) {
+        const installationId = typeof installation?.installation_id === 'string' ? installation.installation_id : '';
+        const name = installation?.app_name ?? 'this Connected App';
+        if (!installationId || !window.confirm('Disconnect ' + name + '? It will lose access immediately.')) return;
+        try {
+            await state.cloud.revokeRelayConnectInstallation(installationId);
+            await loadRoomAppConnections(room, true);
+            setStatus('Connected App disconnected.');
+        } catch (error) {
+            dom.settingsError.textContent = errorMessage(error);
+        }
+    }
+
     function openProfileDialog() {
         const profile = state.profile;
         if (!profile) return;
@@ -2336,19 +2442,13 @@
         dom.profileDialogCurrentId.textContent = profile.uniqueId;
         dom.profileDisplayName.value = profile.displayName;
         dom.profileColor.value = profile.messageColor;
-        dom.profileShowCreated.checked = profile.showCreatedAt;
-        dom.profileShowAliases.checked = profile.showAliases;
-        dom.profileVisibility.checked = profile.profileVisibility === 'lookup';
         dom.profileError.textContent = '';
-        dom.appConnectionName.value = '';
-        dom.appConnectionTyping.checked = true;
-        populateAppConnectionRooms();
-        renderAppConnections();
         dom.platformAdminPanel.hidden = !state.isSiteAdmin;
         dom.platformAdminAssign.hidden = state.siteRole !== 'owner';
         dom.platformAdminList.replaceChildren();
+        updateAccountDeletionControl();
         if (!dom.profileDialog.open) dom.profileDialog.showModal();
-        void loadAppConnections(true);
+        void refreshGoogleLinkControl();
         if (state.isSiteAdmin) void loadPlatformAdmins();
     }
 
@@ -2413,12 +2513,8 @@
         dom.guideContent.replaceChildren();
         if (state.route === 'room' && room) {
             dom.guideContent.append(guideCard('Community controls', 'Open People to view community members. Every member can inspect settings; hosts and moderators control changes, channels, and safety actions.'));
-            if (room.assistantEnabled) {
-                dom.guideContent.append(guideCard('Private channel snapshot', roomGuideSummary(room)));
-                dom.guideContent.append(guideCard('How this works', 'This no-cost Relay Guide snapshot is computed in your browser from the selected channel messages you can already see. It does not send the transcript to a third-party AI service.'));
-            } else {
-                dom.guideContent.append(guideCard('Room snapshots are off', 'A host or moderator can enable the AI assistant setting to make private, on-device room snapshots available in this room.'));
-            }
+            dom.guideContent.append(guideCard('Private channel snapshot', roomGuideSummary(room)));
+            dom.guideContent.append(guideCard('How this works', 'This no-cost Relay Guide snapshot is computed in your browser from the selected channel messages you can already see. It does not send the transcript to a third-party AI service.'));
         } else if (state.route === 'friends') {
             dom.guideContent.append(guideCard('Connect safely', 'Add a friend with their short Unique ID. They decide whether to accept, and either person can remove the connection at any time.'));
         } else if (state.route === 'discover') {
@@ -2432,23 +2528,238 @@
         if (!dom.guideDialog.open) dom.guideDialog.showModal();
     }
 
+    function prepareProfileDialog() {
+        // Account identity is now consistently shown on public profiles rather
+        // than hidden behind three confusing switches. Keep the legacy inputs
+        // in the DOM for older cached markup, but remove them from this UI.
+        for (const input of [dom.profileShowCreated, dom.profileShowAliases, dom.profileVisibility]) {
+            input?.closest('label')?.setAttribute('hidden', '');
+        }
+        byId('save-profile-dialog')?.setAttribute('hidden', '');
+        ensureAccountDeletionControls();
+    }
+
+    function ensureAccountDeletionControls() {
+        if (byId('profile-account-deletion')) return;
+        const section = element('section', {
+            id: 'profile-account-deletion',
+            className: 'profile-danger-zone'
+        });
+        const title = element('p', { className: 'section-kicker', text: 'ACCOUNT DELETION' });
+        const copy = element('p', {
+            id: 'profile-account-deletion-copy',
+            className: 'field-help',
+            text: 'Deleting your account immediately removes your Relay access and hides your messages. The retained data is permanently erased after 30 days.'
+        });
+        const control = button('Delete account', 'button danger', () => openAccountDeletionDialog(), {
+            id: 'profile-delete-account'
+        });
+        section.append(title, copy, control);
+        dom.profileForm.append(section);
+    }
+
+    function updateAccountDeletionControl() {
+        ensureAccountDeletionControls();
+        const control = byId('profile-delete-account');
+        const copy = byId('profile-account-deletion-copy');
+        const isOwner = state.siteRole === 'owner';
+        if (control) {
+            control.disabled = isOwner;
+            control.title = isOwner
+                ? 'The Relay site owner cannot delete this account while ownership transfer is disabled.'
+                : '';
+        }
+        if (copy) {
+            copy.textContent = isOwner
+                ? 'The Relay site owner cannot delete this account while platform ownership transfer is disabled.'
+                : 'Deleting your account immediately removes your Relay access and hides your messages. The retained data is permanently erased after 30 days.';
+        }
+    }
+
+    function ensureAccountDeletionDialog() {
+        let dialog = byId('delete-account-dialog');
+        if (dialog) return dialog;
+
+        dialog = element('dialog', {
+            id: 'delete-account-dialog',
+            className: 'relay-modal',
+            'aria-labelledby': 'delete-account-dialog-title'
+        });
+        const form = element('form', { method: 'dialog', novalidate: '' });
+        const heading = element('div', { className: 'modal-heading' });
+        const headingCopy = element('div');
+        headingCopy.append(
+            element('p', { className: 'section-kicker', text: 'PERMANENT ACCOUNT DELETION' }),
+            element('h2', { id: 'delete-account-dialog-title', text: 'Delete your Relay account?' })
+        );
+        heading.append(
+            headingCopy,
+            button('×', 'bare-icon', () => dialog.close(), { ariaLabel: 'Close' })
+        );
+
+        const consequences = element('div', { className: 'delete-account-consequences' });
+        consequences.append(
+            element('p', { text: 'This cannot be canceled in Relay.' }),
+            element('ul', {}, [
+                element('li', { text: 'Your access ends immediately and your messages disappear from Relay.' }),
+                element('li', { text: 'The retained account data is permanently erased after 30 days.' }),
+                element('li', { text: 'A community with only you as host closes automatically.' }),
+                element('li', { text: 'Communities with other members must be transferred or closed first.' })
+            ])
+        );
+        const error = element('p', { id: 'delete-account-error', className: 'form-error', role: 'alert' });
+        const blockers = element('ul', { id: 'delete-account-blockers', className: 'delete-account-blockers', hidden: true });
+        const actions = element('div', { className: 'modal-actions' });
+        actions.append(
+            button('Keep account', 'button secondary', () => dialog.close()),
+            button('Delete account', 'button danger', () => void submitAccountDeletion(), { id: 'confirm-account-deletion' })
+        );
+        form.append(heading, consequences, error, blockers, actions);
+        dialog.append(form);
+        document.body.append(dialog);
+        return dialog;
+    }
+
+    function openAccountDeletionDialog() {
+        if (state.siteRole === 'owner') {
+            dom.profileError.textContent = 'The Relay site owner cannot delete this account while platform ownership transfer is disabled.';
+            return;
+        }
+        const dialog = ensureAccountDeletionDialog();
+        const error = byId('delete-account-error');
+        const blockers = byId('delete-account-blockers');
+        error.textContent = '';
+        blockers.replaceChildren();
+        blockers.hidden = true;
+        if (!dialog.open) dialog.showModal();
+    }
+
+    function renderAccountDeletionBlockers(items) {
+        const blockers = byId('delete-account-blockers');
+        blockers.replaceChildren();
+        const rooms = Array.isArray(items) ? items : [];
+        for (const room of rooms) {
+            const name = normalizeText(room?.name) || 'Unnamed community';
+            const count = Math.max(0, Number(room?.member_count) || 0);
+            blockers.append(element('li', {
+                text: name + ' — ' + count + ' other member' + (count === 1 ? '' : 's')
+            }));
+        }
+        blockers.hidden = rooms.length === 0;
+    }
+
+    async function submitAccountDeletion() {
+        const confirm = byId('confirm-account-deletion');
+        const error = byId('delete-account-error');
+        if (!confirm || !error) return;
+        confirm.disabled = true;
+        error.textContent = '';
+        renderAccountDeletionBlockers([]);
+        try {
+            const result = await state.cloud.beginAccountDeletion();
+            if (result?.started !== true) {
+                if (result?.reason === 'hosted_communities') {
+                    error.textContent = 'Transfer host or close these communities before deleting your account.';
+                    renderAccountDeletionBlockers(result.blocking_rooms);
+                    return;
+                }
+                throw new Error('Account deletion could not be scheduled.');
+            }
+
+            const purgeAfter = result.purge_after ? formatDate(result.purge_after) : '30 days from now';
+            const dialog = byId('delete-account-dialog');
+            if (dialog?.open) dialog.close();
+            if (dom.profileDialog.open) dom.profileDialog.close();
+            if (state.profileSaveTimer) window.clearTimeout(state.profileSaveTimer);
+            state.profileSaveTimer = null;
+            state.profileSaveQueued = false;
+
+            const completion = 'Account deletion is scheduled. Your messages are now hidden and the retained data will be permanently erased after ' + purgeAfter + '.';
+            try {
+                await state.cloud.signOut();
+            } catch {
+                // The server has already banned the account. Clear the local
+                // Relay surface even if a refresh-token revocation raced this
+                // browser’s sign-out request.
+                clearAppState();
+                showAuth('sign-in', completion);
+                return;
+            }
+            setAuthAlert(completion);
+        } catch (requestError) {
+            error.textContent = errorMessage(requestError);
+            if (requestError?.payload?.blocking_rooms) {
+                renderAccountDeletionBlockers(requestError.payload.blocking_rooms);
+            }
+        } finally {
+            confirm.disabled = false;
+        }
+    }
+
+    function scheduleProfileSave(immediate = false) {
+        if (!dom.profileDialog.open) return;
+        if (state.profileSaveTimer) window.clearTimeout(state.profileSaveTimer);
+        state.profileSaveTimer = null;
+        if (immediate) {
+            void saveProfile();
+            return;
+        }
+        state.profileSaveTimer = window.setTimeout(() => {
+            state.profileSaveTimer = null;
+            void saveProfile();
+        }, 550);
+    }
+
+    async function refreshGoogleLinkControl() {
+        const control = byId('profile-link-google');
+        if (!control) return;
+        control.hidden = false;
+        try {
+            if (typeof state.cloud?.hasGoogleIdentity === 'function') {
+                control.hidden = await state.cloud.hasGoogleIdentity();
+            }
+        } catch {
+            // Keep the action available if identity lookup is temporarily
+            // unavailable; the provider flow will still validate the request.
+            control.hidden = false;
+        }
+    }
+
     async function saveProfile() {
+        if (state.profileSaveInFlight) {
+            state.profileSaveQueued = true;
+            return;
+        }
         const displayName = normalizeText(dom.profileDisplayName.value);
         if (!displayName) { dom.profileError.textContent = 'Choose a display name.'; return; }
+        const messageColorKey = dom.profileColor.value;
+        if (state.profile && displayName === state.profile.displayName && messageColorKey === state.profile.messageColor) {
+            dom.profileError.textContent = 'Saved.';
+            return;
+        }
+        state.profileSaveInFlight = true;
+        dom.profileError.textContent = 'Saving…';
         try {
             const result = await state.cloud.updateProfile({
                 displayName,
-                messageColorKey: dom.profileColor.value,
-                profileVisibility: dom.profileVisibility.checked ? 'lookup' : 'private',
-                showCreatedAt: dom.profileShowCreated.checked,
-                showAliases: dom.profileShowAliases.checked
+                messageColorKey
             });
             state.profile = mapProfile(result.profile ?? result);
             await state.store.saveProfile(state.profile);
-            dom.profileDialog.close();
             renderAll();
-            setStatus('Profile saved.');
-        } catch (error) { dom.profileError.textContent = errorMessage(error); }
+            dom.profileDialogAvatar.textContent = initials(state.profile.displayName);
+            dom.profileDialogCurrentName.textContent = state.profile.displayName;
+            dom.profileDialogCurrentId.textContent = state.profile.uniqueId;
+            dom.profileError.textContent = 'Saved.';
+        } catch (error) {
+            dom.profileError.textContent = errorMessage(error);
+        } finally {
+            state.profileSaveInFlight = false;
+            if (state.profileSaveQueued) {
+                state.profileSaveQueued = false;
+                scheduleProfileSave(true);
+            }
+        }
     }
 
     async function loadPlatformAdmins() {
@@ -2496,10 +2807,11 @@
         dom.settingsRoomName.value = room.name;
         dom.settingsRoomAccess.value = room.accessMode;
         dom.settingsRoomPassword.value = '';
-        dom.settingsRoomColors.checked = room.allowAuthorColors;
-        dom.settingsRoomAssistant.checked = room.assistantEnabled;
-        dom.settingsRoomAiUser.checked = room.aiUserEnabled;
-        dom.settingsTypingPreview.checked = room.typingPreviewEnabled;
+        dom.settingsRoomColors.checked = true;
+        dom.settingsRoomAssistant.checked = true;
+        dom.settingsRoomAiUser.checked = true;
+        dom.settingsTypingPreview.checked = false;
+        resetConnectedAppForm();
         dom.settingsError.textContent = '';
         dom.settingsPermissionNote.textContent = canEdit
             ? 'Room hosts and moderators can update room settings.'
@@ -2507,6 +2819,17 @@
         for (const input of [dom.settingsRoomName, dom.settingsRoomAccess, dom.settingsRoomPassword, dom.settingsRoomColors, dom.settingsRoomAssistant, dom.settingsRoomAiUser, dom.settingsTypingPreview]) input.disabled = !canEdit;
         dom.saveSettings.hidden = !canEdit;
         dom.aiUserManagement.hidden = !canEdit;
+        dom.connectedAppManagement.hidden = !isCommunityRoom;
+        for (const input of [
+            dom.connectedAppName,
+            dom.connectedAppScope,
+            dom.connectedAppMessages,
+            dom.connectedAppMembers,
+            dom.connectedAppTyping,
+            dom.connectedAppDrafts,
+            dom.connectedAppAiReplies
+        ]) input.disabled = !canEdit;
+        dom.connectedAppCreate.hidden = !canEdit;
         dom.roomSafetyManagement.hidden = !isCommunityRoom || !Boolean(roomCapabilities(room).can_moderate);
         dom.roomActivityManagement.hidden = !isCommunityRoom || !Boolean(roomCapabilities(room).can_moderate);
         dom.leaveRoomPanel.hidden = !isCommunityRoom;
@@ -2516,6 +2839,10 @@
         updateSettingsPasswordVisibility();
         if (!dom.settingsDialog.open) dom.settingsDialog.showModal();
         if (canEdit) void loadAiUsers(room);
+        if (isCommunityRoom) {
+            renderRoomAppConnections(room);
+            void loadRoomAppConnections(room, true);
+        }
         if (isCommunityRoom && roomCapabilities(room).can_moderate) void loadRoomBans(room);
         if (isCommunityRoom && roomCapabilities(room).can_moderate) void loadRoomModerationEvents(room);
     }
@@ -2538,10 +2865,10 @@
                 name: normalizeText(dom.settingsRoomName.value),
                 accessMode: dom.settingsRoomAccess.value,
                 password,
-                allowAuthorColors: dom.settingsRoomColors.checked,
-                assistantEnabled: dom.settingsRoomAssistant.checked,
-                aiUserEnabled: dom.settingsRoomAiUser.checked,
-                typingPreviewEnabled: dom.settingsTypingPreview.checked
+                allowAuthorColors: true,
+                assistantEnabled: true,
+                aiUserEnabled: true,
+                typingPreviewEnabled: false
             });
             const updated = mapRoom(result.room ?? result);
             const index = state.rooms.findIndex((candidate) => candidate.id === updated.id);
@@ -2553,6 +2880,30 @@
         } catch (error) { dom.settingsError.textContent = errorMessage(error); }
     }
 
+    function aiResponseModeCopy(mode) {
+        return {
+            mention_only: 'mentions only',
+            questions_and_mentions: 'questions + mentions',
+            every_human_message: 'every human message'
+        }[mode] ?? 'mentions only';
+    }
+
+    function aiResponseModeSelect(value, onChange) {
+        const select = document.createElement('select');
+        select.className = 'ai-response-mode-select';
+        select.setAttribute('aria-label', 'AI response mode');
+        for (const [mode, label] of [
+            ['mention_only', 'Mentions only'],
+            ['questions_and_mentions', 'Questions + mentions'],
+            ['every_human_message', 'Every human message']
+        ]) {
+            select.append(element('option', { value: mode, text: label }));
+        }
+        select.value = value;
+        select.addEventListener('change', () => onChange(select.value));
+        return select;
+    }
+
     function renderAiUsers(room) {
         if (!room || activeRoom()?.id !== room.id) return;
         const aiUsers = state.aiUsersByRoom.get(room.id) ?? [];
@@ -2562,10 +2913,17 @@
             return;
         }
         for (const aiUser of aiUsers) {
+            const responseMode = ['mention_only', 'questions_and_mentions', 'every_human_message'].includes(aiUser.response_mode)
+                ? aiUser.response_mode
+                : 'mention_only';
             const row = element('div', { className: 'ai-user-row' });
             const copy = element('div', { className: 'person-row-copy' });
-            copy.append(element('strong', { text: aiUser.display_name ?? 'Relay AI user' }), element('small', { text: '@' + (aiUser.handle ?? 'relay_ai') + ' · ' + (aiUser.enabled ? 'active' : 'paused') }));
+            copy.append(
+                element('strong', { text: aiUser.display_name ?? 'Relay AI user' }),
+                element('small', { text: '@' + (aiUser.handle ?? 'relay_ai') + ' · ' + (aiUser.enabled ? 'active' : 'paused') + ' · ' + aiResponseModeCopy(responseMode) })
+            );
             const actions = element('div', { className: 'content-row-actions' });
+            actions.append(aiResponseModeSelect(responseMode, (nextMode) => void setAiUserResponseMode(room, aiUser, nextMode)));
             actions.append(button(aiUser.enabled ? 'Pause' : 'Enable', 'small-button', () => void setAiUserEnabled(room, aiUser, !aiUser.enabled)));
             actions.append(button('Remove', 'small-button danger', () => void removeAiUser(room, aiUser)));
             row.append(copy, actions);
@@ -2594,7 +2952,8 @@
             await state.cloud.addAiUser({
                 roomId: room.remoteId,
                 displayName,
-                handle: normalizeText(dom.aiUserHandle.value) || undefined
+                handle: normalizeText(dom.aiUserHandle.value) || undefined,
+                responseMode: dom.aiUserResponseMode.value
             });
             room.aiUserEnabled = true;
             dom.settingsRoomAiUser.checked = true;
@@ -2612,6 +2971,17 @@
             await loadAiUsers(room);
             setStatus(enabled ? 'AI user enabled.' : 'AI user paused.');
         } catch (error) { dom.settingsError.textContent = errorMessage(error); }
+    }
+
+    async function setAiUserResponseMode(room, aiUser, responseMode) {
+        try {
+            await state.cloud.updateAiUser({ roomId: room.remoteId, aiUserId: aiUser.id, responseMode });
+            await loadAiUsers(room);
+            setStatus('AI user reply mode updated.');
+        } catch (error) {
+            dom.settingsError.textContent = errorMessage(error);
+            await loadAiUsers(room);
+        }
     }
 
     async function removeAiUser(room, aiUser) {
@@ -3032,6 +3402,7 @@
     }
 
     function bindEvents() {
+        prepareProfileDialog();
         dom.authSignInForm.addEventListener('submit', (event) => { event.preventDefault(); void signIn(); });
         dom.authSignUpForm.addEventListener('submit', (event) => { event.preventDefault(); void signUp(); });
         dom.authRecoveryForm.addEventListener('submit', (event) => { event.preventDefault(); void sendRecovery(); });
@@ -3079,12 +3450,19 @@
         dom.roomForm.addEventListener('submit', (event) => { event.preventDefault(); void submitRoomDialog(); });
         byId('close-room-dialog').addEventListener('click', () => dom.roomDialog.close());
         byId('cancel-room-dialog').addEventListener('click', () => dom.roomDialog.close());
-        dom.profileForm.addEventListener('submit', (event) => { event.preventDefault(); void saveProfile(); });
-        byId('close-profile-dialog').addEventListener('click', () => dom.profileDialog.close());
+        dom.profileForm.addEventListener('submit', (event) => { event.preventDefault(); scheduleProfileSave(true); });
+        dom.profileDisplayName.addEventListener('input', () => scheduleProfileSave());
+        dom.profileDisplayName.addEventListener('blur', () => scheduleProfileSave(true));
+        dom.profileColor.addEventListener('change', () => scheduleProfileSave(true));
+        byId('close-profile-dialog').addEventListener('click', () => {
+            if (state.profileSaveTimer) {
+                window.clearTimeout(state.profileSaveTimer);
+                state.profileSaveTimer = null;
+            }
+            dom.profileDialog.close();
+        });
         byId('profile-sign-out').addEventListener('click', () => void signOut());
         byId('profile-link-google').addEventListener('click', () => void linkGoogle());
-        dom.appConnectionRoom.addEventListener('change', populateAppConnectionChannels);
-        dom.appConnectionCreate.addEventListener('click', () => void createAppPairing());
         byId('close-app-pairing-dialog').addEventListener('click', closeAppPairingDialog);
         byId('close-app-pairing-dialog-secondary').addEventListener('click', closeAppPairingDialog);
         byId('copy-app-pairing-code').addEventListener('click', () => void copyAppPairingCode());
@@ -3103,6 +3481,13 @@
                 if (event.key === 'Enter') { event.preventDefault(); void addAiUser(); }
             });
         }
+        dom.connectedAppCreate.addEventListener('click', () => void createRoomAppPairing());
+        dom.connectedAppDrafts.addEventListener('change', () => {
+            if (dom.connectedAppDrafts.checked) dom.connectedAppTyping.checked = true;
+        });
+        dom.connectedAppTyping.addEventListener('change', () => {
+            if (!dom.connectedAppTyping.checked) dom.connectedAppDrafts.checked = false;
+        });
         byId('delete-room').addEventListener('click', () => void deleteCurrentRoom());
         byId('platform-close-room').addEventListener('click', () => void closeRoomAsPlatformAdmin());
         byId('leave-room').addEventListener('click', () => void leaveCurrentRoom());

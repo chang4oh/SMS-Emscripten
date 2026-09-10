@@ -4,6 +4,7 @@ const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
 const PAIRING_CODE_PATTERN = /^relay-pair_[A-Za-z0-9_-]{24,64}$/;
 const APP_TOKEN_PATTERN = /^relay-app_[A-Za-z0-9_-]{32,96}$/;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 if (!SUPABASE_URL || !SERVICE_KEY) {
   throw new Error('Missing Supabase Edge Function environment configuration.');
@@ -67,8 +68,21 @@ async function sha256Hex(value: string) {
 }
 
 function bearerToken(request: Request) {
-  const match = /^Bearer\s+(.+)$/i.exec(request.headers.get('authorization') ?? '');
-  return match?.[1]?.trim() ?? '';
+    const match = /^Bearer\s+(.+)$/i.exec(request.headers.get('authorization') ?? '');
+    return match?.[1]?.trim() ?? '';
+}
+
+function uuidValue(value: unknown) {
+  return typeof value === 'string' && UUID_PATTERN.test(value) ? value : '';
+}
+
+function isRegisteredAuthUser(user: {
+  is_anonymous?: boolean;
+  app_metadata?: { provider?: unknown };
+} | null | undefined) {
+  return Boolean(user)
+    && user.is_anonymous !== true
+    && user.app_metadata?.provider !== 'anonymous';
 }
 
 function textPreview(value: unknown) {
@@ -76,16 +90,49 @@ function textPreview(value: unknown) {
   return value.trim().replace(/\s+/g, ' ').slice(0, 240);
 }
 
-async function publishTyping(row: Record<string, unknown>, typing: boolean, preview: string) {
+async function publishTyping(
+  row: Record<string, unknown>,
+  typing: boolean,
+  actorType: 'external' | 'member',
+) {
   const roomId = typeof row.room_id === 'string' ? row.room_id : '';
   const channelId = typeof row.channel_id === 'string' ? row.channel_id : '';
   const uniqueId = typeof row.sender_unique_id === 'string' ? row.sender_unique_id : '';
-  const appName = typeof row.app_name === 'string' ? row.app_name : '';
-  if (!roomId || !channelId || !uniqueId || !appName) return false;
+  if (!roomId || !channelId || !uniqueId) return false;
 
+  let eventPayload: Record<string, unknown>;
+  if (actorType === 'external') {
+    const appName = typeof row.app_name === 'string' ? row.app_name : '';
+    if (!appName) return false;
+    // Keep the existing opaque-app broadcast format for paired desktop apps.
+    eventPayload = {
+      v: 1,
+      source: 'external',
+      source_app_name: appName,
+      channel_id: channelId,
+      sender_unique_id: uniqueId,
+      typing,
+    };
+  } else {
+    const actorId = typeof row.actor_id === 'string' ? row.actor_id : '';
+    const displayName = typeof row.display_name === 'string' ? row.display_name : '';
+    if (!UUID_PATTERN.test(actorId) || !displayName) return false;
+    // All identity fields come from claim_member_typing, never the request.
+    eventPayload = {
+      v: 2,
+      actor_type: 'member',
+      actor_id: actorId,
+      sender_unique_id: uniqueId,
+      display_name: displayName,
+      channel_id: channelId,
+      typing,
+    };
+  }
   // REST Broadcast forwards the event to the already-authorized private
-  // WebSocket subscribers. The user-facing identity and room/channel scope are
-  // all derived from the validated database token, never from the caller.
+  // WebSocket subscribers. Unsent text is deliberately absent: ordinary Relay
+  // members receive only a typing indicator, while explicitly scoped
+  // Connected Apps receive a separate short-lived draft event. The actor
+  // identity and room/channel scope are derived from a server-side claim.
   const topic = 'relay:room:' + roomId + ':typing';
   const response = await fetch(
     SUPABASE_URL
@@ -99,15 +146,7 @@ async function publishTyping(row: Record<string, unknown>, typing: boolean, prev
         authorization: 'Bearer ' + SERVICE_KEY,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({
-        v: 1,
-        source: 'external',
-        source_app_name: appName,
-        channel_id: channelId,
-        sender_unique_id: uniqueId,
-        typing,
-        ...(typing && preview ? { preview } : {}),
-      }),
+      body: JSON.stringify(eventPayload),
     },
   );
   if (!response.ok) {
@@ -116,6 +155,31 @@ async function publishTyping(row: Record<string, unknown>, typing: boolean, prev
     return false;
   }
   return true;
+}
+
+// Relay Connect v2 keeps a separate, short-lived polling state for explicitly
+// approved apps. This secondary delivery never affects the ordinary Relay
+// typing indicator: a temporary Connected Apps failure must not interrupt it.
+async function publishRelayConnectMemberEvent(
+  row: Record<string, unknown>,
+  typing: boolean,
+  draft: string,
+) {
+  const memberId = typeof row.actor_id === 'string' ? row.actor_id : '';
+  const roomId = typeof row.room_id === 'string' ? row.room_id : '';
+  const channelId = typeof row.channel_id === 'string' ? row.channel_id : '';
+  if (!UUID_PATTERN.test(memberId) || !UUID_PATTERN.test(roomId) || !UUID_PATTERN.test(channelId)) return;
+  const { error } = await admin.rpc('relay_connect_publish_member_typing', {
+    p_member_id: memberId,
+    p_room_id: roomId,
+    p_channel_id: channelId,
+    p_typing: typing,
+    p_draft_text: typing ? draft : null,
+  });
+  if (error) {
+    // Do not include the draft, token, identity, or database error in logs.
+    console.error('relay-bridge Connected Apps typing delivery failed');
+  }
 }
 
 Deno.serve(async (request) => {
@@ -174,6 +238,63 @@ Deno.serve(async (request) => {
     }, 201);
   }
 
+  if (action === 'member_typing') {
+    const token = bearerToken(request);
+    if (!token) {
+      return json(request, { error: 'Sign in is required to publish live typing.' }, 401);
+    }
+    if (typeof payload.typing !== 'boolean') {
+      return json(request, { error: 'typing must be true or false.' }, 400);
+    }
+
+    const roomId = uuidValue(payload.roomId);
+    const channelId = uuidValue(payload.channelId);
+    if (!roomId || !channelId) {
+      return json(request, { error: 'A valid room and channel are required.' }, 400);
+    }
+
+    // Do not trust a body-supplied member or display identity. getUser validates
+    // the bearer JWT with Supabase Auth, and the RPC re-checks active membership.
+    const { data: authData, error: authError } = await admin.auth.getUser(token);
+    const user = authData.user;
+    if (authError || !isRegisteredAuthUser(user) || !uuidValue(user.id)) {
+      return json(request, { error: 'Your Relay sign-in session is no longer valid.' }, 401);
+    }
+
+    const { data, error } = await admin.rpc('claim_member_typing', {
+      p_member_id: user.id,
+      p_room_id: roomId,
+      p_channel_id: channelId,
+    });
+    const claim = Array.isArray(data) ? data[0] : data;
+    if (error) {
+      console.error('relay-bridge member typing claim failed');
+      return json(request, { error: 'Relay could not process live typing right now.' }, 503);
+    }
+    if (!claim || typeof claim !== 'object') {
+      return json(request, { error: 'You cannot publish typing in that channel.' }, 403);
+    }
+
+    const row = claim as Record<string, unknown>;
+    await publishRelayConnectMemberEvent(
+      row,
+      payload.typing,
+      payload.typing ? textPreview(payload.preview) : '',
+    );
+    const emitted = await publishTyping(
+      row,
+      payload.typing,
+      'member',
+    );
+    if (!emitted) {
+      return json(request, { error: 'Relay could not deliver live typing right now.' }, 502);
+    }
+    return json(request, {
+      emitted: true,
+      preview_allowed: row.preview_allowed === true,
+    });
+  }
+
   if (action === 'typing') {
     const token = bearerToken(request);
     if (!APP_TOKEN_PATTERN.test(token)) {
@@ -202,7 +323,11 @@ Deno.serve(async (request) => {
       return json(request, { emitted: false, retry_after_ms: 250 }, 202);
     }
 
-    const emitted = await publishTyping(row, payload.typing, payload.typing ? textPreview(payload.preview) : '');
+    const emitted = await publishTyping(
+      row,
+      payload.typing,
+      'external',
+    );
     if (!emitted) {
       return json(request, { error: 'Relay could not deliver live typing right now.' }, 502);
     }
