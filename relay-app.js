@@ -77,6 +77,7 @@
         typingLastSentAt: new Map(),
         channelReadTimers: new Map(),
         draftsByRoom: new Map(),
+        repliesByRoom: new Map(),
         moderationByRoom: new Map(),
         editingMessage: null,
         reactingMessage: null,
@@ -201,6 +202,7 @@
         for (const timer of state.channelReadTimers.values()) window.clearTimeout(timer);
         state.channelReadTimers.clear();
         state.draftsByRoom.clear();
+        state.repliesByRoom.clear();
         state.moderationByRoom.clear();
         state.editingMessage = null;
         state.reactingMessage = null;
@@ -1264,6 +1266,7 @@
         const run = (action) => { menu.open = false; action(message); };
         const refresh = () => {
         actions.replaceChildren(button('React', 'message-action-button', () => run(openReactionPicker)));
+        actions.append(button('Reply', 'message-action-button', () => run(startReply)));
         actions.append(button('Copy text', 'message-action-button', () => run((target) => void copyMessageText(target))));
         if (isOwnMessage(message)) {
             actions.append(button('Edit', 'message-action-button', () => run(openEditMessage)));
@@ -1291,6 +1294,14 @@
         } catch {
             setStatus('Could not copy automatically. Select the message text to copy it.', true);
         }
+    }
+
+    function startReply(message) {
+        const room = activeRoom();
+        const channel = activeChannel(room);
+        if (!room || channel?.archived || message.roomId !== room.id || message.channelId !== (channel?.id ?? null)) return;
+        state.repliesByRoom.set(conversationKey(room.id, channel?.id ?? null), message.id);
+        renderView({ room: { viewport: captureRoomViewport(room.id, channel?.id ?? null), scrollBehavior: 'preserve', focusComposer: true } });
     }
 
     function renderMessageAuthor(message) {
@@ -1549,6 +1560,17 @@
         input.rows = 1;
         input.maxLength = 2000;
         input.value = state.draftsByRoom.get(key) ?? '';
+        const replyId = state.repliesByRoom.get(key);
+        if (replyId) {
+            const target = messagesFor(room.id, channelId).find((message) => message.id === replyId);
+            const preview = element('div', { className: 'composer-reply', role: 'status' });
+            preview.append(element('span', { text: target ? 'Replying to ' + target.authorDisplayName + ': ' + target.body.slice(0, 100) : 'Reply target unavailable. Cancel this reply to send normally.' }));
+            preview.append(button('×', 'bare-icon', () => {
+                state.repliesByRoom.delete(key);
+                renderView({ room: { viewport: captureRoomViewport(room.id, channelId), scrollBehavior: 'preserve', focusComposer: true } });
+            }, { ariaLabel: 'Cancel reply' }));
+            form.append(preview);
+        }
         input.addEventListener('input', () => {
             state.draftsByRoom.set(key, input.value);
             input.style.height = 'auto';
@@ -1556,7 +1578,7 @@
             queueTyping(room, channel, input.value);
         });
         input.addEventListener('keydown', (event) => {
-            if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); form.requestSubmit(); }
+            if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); form.requestSubmit(); }
         });
         const send = button('Send', 'button primary', () => {});
         send.type = 'submit';
@@ -1578,15 +1600,17 @@
         const key = conversationKey(room.id, channelId);
         const viewport = captureRoomViewport(room.id, channelId);
         let sent = false;
+        const replyToMessageId = state.repliesByRoom.get(key) ?? null;
         try {
             stopTyping(room, channel);
             state.engine?.createMessage(window.createCloudUuid(), room.id, state.profile.uniqueId, state.profile.displayName, body, new Date().toISOString(), 'cloud');
             sendButton.disabled = true;
-            const result = await state.cloud.sendMessage({ roomId: room.remoteId, channelId, body, clientMessageId: window.createCloudUuid() });
+            const result = await state.cloud.sendMessage({ roomId: room.remoteId, channelId, body, replyToMessageId, clientMessageId: window.createCloudUuid() });
             if (result?.message) mergeMessages(room.id, [result.message], false, channelId);
             if (Array.isArray(result?.ai_replies)) mergeMessages(room.id, result.ai_replies, false, channelId);
             input.value = '';
             state.draftsByRoom.delete(key);
+            if (state.repliesByRoom.get(key) === replyToMessageId) state.repliesByRoom.delete(key);
             input.style.height = 'auto';
             setStatus('');
             sent = true;
@@ -1952,7 +1976,7 @@
             if (history.autoTimer) window.clearTimeout(history.autoTimer);
             state.cursorsByRoom.delete(key);
         }
-        for (const map of [state.messagesByRoom, state.typingByRoom, state.draftsByRoom]) {
+        for (const map of [state.messagesByRoom, state.typingByRoom, state.draftsByRoom, state.repliesByRoom]) {
             for (const key of map.keys()) {
                 if (String(key).startsWith(prefix)) map.delete(key);
             }

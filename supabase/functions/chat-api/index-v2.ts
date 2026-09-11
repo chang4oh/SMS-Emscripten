@@ -1331,6 +1331,21 @@ async function markRoomRead(user: User, payload: Payload) {
   return { marked: true, channel_id: channel.id };
 }
 
+async function validatedReplyTarget(value: unknown, roomId: string, channelId: string) {
+  if (value === undefined || value === null) return null;
+  const id = requiredUuid(value, 'Reply message');
+  const { data, error } = await admin.from('messages')
+    .select('id')
+    .eq('id', id)
+    .eq('room_id', roomId)
+    .eq('channel_id', channelId)
+    .is('deleted_at', null)
+    .maybeSingle();
+  if (error) throw new RequestError(500, 'Could not check the reply message.');
+  if (!data) throw new RequestError(400, 'That message is no longer available in this channel. Cancel the reply to send normally.');
+  return data.id;
+}
+
 async function sendMessage(user: User, payload: Payload) {
   const roomId = requiredUuid(payload.roomId, 'Room');
   const clientMessageId = requiredUuid(payload.clientMessageId, 'Message');
@@ -1368,6 +1383,7 @@ async function sendMessage(user: User, payload: Payload) {
   if ((count ?? 0) >= 20) throw new RequestError(429, 'Please wait a moment before sending more messages.');
 
   const color = room.allow_author_colors ? profile.message_color_key : 'slate';
+  const replyToMessageId = await validatedReplyTarget(payload.replyToMessageId, roomId, channel.id);
   const { data: message, error: messageError } = await admin
     .from('messages')
     .insert({
@@ -1375,6 +1391,7 @@ async function sendMessage(user: User, payload: Payload) {
       channel_id: channel.id,
       sender_id: user.id,
       client_message_id: clientMessageId,
+      reply_to_message_id: replyToMessageId,
       body,
       author_display_name: profile.display_name,
       author_color_key: color,
