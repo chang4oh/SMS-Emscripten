@@ -292,16 +292,15 @@
 
     function setDrawerAccessibility() {
         const mobileOpen = state.mobileDrawerOpen;
-        const peopleOpen = !dom.people.hidden;
         const setInert = (node, inert) => {
             if (!(node instanceof HTMLElement)) return;
             node.inert = inert;
             node.toggleAttribute('aria-hidden', inert);
         };
-        setInert(dom.rail, mobileOpen || peopleOpen);
-        setInert(dom.main, mobileOpen || peopleOpen);
-        setInert(dom.bottomNav, peopleOpen);
-        setInert(dom.sidebar, peopleOpen);
+        setInert(dom.rail, mobileOpen);
+        setInert(dom.main, mobileOpen);
+        setInert(dom.bottomNav, false);
+        setInert(dom.sidebar, false);
         if (mobileOpen) {
             dom.sidebar.setAttribute('role', 'dialog');
             dom.sidebar.setAttribute('aria-label', 'Conversations');
@@ -586,8 +585,9 @@
         for (const id of ['sidebar-friends', 'sidebar-inbox', 'sidebar-discover', 'header-guide-button', 'header-search-button', 'connection-button', 'new-direct-button', 'create-room-button', 'join-room-button', 'mobile-rooms', 'mobile-friends', 'mobile-create']) {
             byId(id).hidden = true;
         }
-        byId('header-people-button').textContent = 'Details';
-        byId('header-people-button').classList.add('room-details-button');
+        byId('header-people-button').textContent = '👥';
+        byId('header-people-button').setAttribute('aria-label', 'Member list');
+        byId('header-people-button').title = 'Toggle member list';
         const modes = element('div', { className: 'conversation-modes', role: 'group', ariaLabel: 'Conversation list' });
         for (const [mode, label] of [['directs', 'Directs'], ['communities', 'Communities']]) {
             modes.append(button(label, 'conversation-mode', () => {
@@ -1194,15 +1194,7 @@
             welcome.append(element('h2', { text: welcomeTitle }), element('p', { text: welcomeCopy }));
             scroll.append(welcome);
         }
-        let previous = null;
-        for (const message of messages) {
-            const previousDate = previous ? new Date(previous.createdAt).getTime() : 0;
-            const currentDate = new Date(message.createdAt).getTime();
-            const group = !previous || previous.authorDisplayName !== message.authorDisplayName || currentDate - previousDate > 5 * 60 * 1000;
-            if (group) scroll.append(renderMessageGroup(message));
-            else scroll.append(renderContinuation(message));
-            previous = message;
-        }
+        for (const group of groupConsecutiveMessages(messages)) scroll.append(renderMessageGroup(group[0], group));
         if (channel?.archived) {
             chat.append(scroll, element('p', {
                 className: 'archived-channel-notice',
@@ -1249,16 +1241,46 @@
         return bar;
     }
 
-    function renderMessageActions(message) {
+    function groupConsecutiveMessages(messages) {
+        const groups = [];
+        for (const message of messages) {
+            const previous = groups.at(-1)?.at(-1);
+            const sameAuthor = previous && message.authorUniqueId && previous.authorUniqueId === message.authorUniqueId
+                && previous.messageKind === message.messageKind;
+            const gap = previous ? new Date(message.createdAt) - new Date(previous.createdAt) : Infinity;
+            if (sameAuthor && gap >= 0 && gap <= 5 * 60 * 1000) groups.at(-1).push(message);
+            else groups.push([message]);
+        }
+        return groups;
+    }
+
+    function renderMessageActions(messages) {
         if (activeChannel(activeRoom())?.archived) return null;
-        const actions = [button('React', 'message-action-button', () => openReactionPicker(message), { ariaLabel: 'Add a reaction' })];
+        let message = messages[0];
+        const menu = element('details', { className: 'message-menu' });
+        menu.append(element('summary', { text: '…', ariaLabel: 'Message options for ' + message.authorDisplayName }));
+        const panel = element('div', { className: 'message-menu-panel' });
+        const actions = element('div', { className: 'message-actions' });
+        const run = (action) => { menu.open = false; action(message); };
+        const refresh = () => {
+        actions.replaceChildren(button('React', 'message-action-button', () => run(openReactionPicker)));
         if (isOwnMessage(message)) {
-            actions.push(button('Edit', 'message-action-button', () => openEditMessage(message), { ariaLabel: 'Edit message' }));
+            actions.append(button('Edit', 'message-action-button', () => run(openEditMessage)));
         }
         if (canRemoveMessage(message)) {
-            actions.push(button('Remove', 'message-action-button danger', () => void deleteMessage(message), { ariaLabel: 'Remove message' }));
+            actions.append(button('Remove', 'message-action-button danger', () => run((target) => void deleteMessage(target))));
         }
-        return actions.length ? element('span', { className: 'message-actions' }, actions) : null;
+        };
+        if (messages.length > 1) {
+            const select = element('select', { ariaLabel: 'Choose message' });
+            messages.forEach((item, index) => select.append(element('option', { value: String(index), text: (index + 1) + '. ' + item.body.slice(0, 65) })));
+            select.addEventListener('change', () => { message = messages[Number(select.value)]; refresh(); });
+            panel.append(select);
+        }
+        refresh();
+        panel.append(actions);
+        menu.append(panel);
+        return menu;
     }
 
     function renderMessageAuthor(message) {
@@ -1278,7 +1300,7 @@
         return element('div', { className: 'message-reply-context', text });
     }
 
-    function renderMessageGroup(message) {
+    function renderMessageGroup(message, messages = [message]) {
         const authorColor = COLOR_VALUES[message.authorColor] ?? COLOR_VALUES.slate;
         const group = element('article', { className: 'message-group' });
         const avatar = element('span', { className: 'message-avatar', text: initials(message.authorDisplayName) });
@@ -1294,11 +1316,12 @@
         body.append(meta);
         const replyContext = renderReplyContext(message);
         if (replyContext) body.append(replyContext);
-        const actions = renderMessageActions(message);
+        const actions = renderMessageActions(messages);
         if (actions) body.append(actions);
         body.append(element('p', { className: 'message-text', text: message.body }));
         const reactions = renderMessageReactions(message);
         if (reactions) body.append(reactions);
+        for (const continuation of messages.slice(1)) body.append(renderContinuation(continuation));
         group.append(avatar, body);
         return group;
     }
@@ -1306,8 +1329,8 @@
     function renderContinuation(message) {
         const line = element('article', { className: 'message-group message-continuation' });
         const messageLine = element('div', { className: 'message-line' });
-        const actions = renderMessageActions(message);
-        if (actions) messageLine.append(actions);
+        const reply = renderReplyContext(message);
+        if (reply) messageLine.append(reply);
         messageLine.append(element('p', { className: 'message-text', text: message.body }));
         if (message.editedAt) messageLine.append(element('span', { className: 'message-edited-label', text: 'edited' }));
         const body = element('div', { className: 'message-body' }, messageLine);
@@ -3225,14 +3248,13 @@
         if (!room) return;
         if (dom.people.hidden) state.peopleReturnFocus = document.activeElement;
         dom.people.hidden = false;
-        dom.peopleDrawerScrim.hidden = false;
+        dom.peopleDrawerScrim.hidden = true;
         dom.app.classList.add('people-open');
         dom.headerPeopleButton.setAttribute('aria-expanded', 'true');
         setDrawerAccessibility();
         dom.peopleRoomName.textContent = room.name;
         dom.peopleContent.replaceChildren(element('p', { className: 'field-help', text: 'Loading members…' }));
         state.peopleRoomId = room.id;
-        window.setTimeout(() => byId('close-people-button')?.focus(), 0);
         try {
             const result = await state.cloud.listRoomMembers(room.remoteId);
             if (state.peopleRoomId !== room.id) return;
@@ -3514,7 +3536,7 @@
         byId('profile-button').addEventListener('click', openProfileDialog);
         byId('connection-button').addEventListener('click', () => setStatus('Relay is connected to your signed-in cloud account.'));
         dom.adminMetricsButton.addEventListener('click', () => void openMetrics());
-        dom.headerPeopleButton.addEventListener('click', () => void openPeople());
+        dom.headerPeopleButton.addEventListener('click', () => { if (dom.people.hidden) void openPeople(); else closePeople(false); });
         dom.headerSettingsButton.addEventListener('click', openSettingsDialog);
         dom.headerGuideButton.addEventListener('click', openGuide);
         dom.headerSearchButton.addEventListener('click', openCommandPalette);
@@ -3606,6 +3628,14 @@
         byId('close-guide-dialog-secondary').addEventListener('click', () => dom.guideDialog.close());
 
         dom.commandInput.addEventListener('input', () => { state.commandIndex = 0; renderCommandResults(); });
+        dom.commandDialog.addEventListener('click', (event) => {
+            if (event.target !== dom.commandDialog) return;
+            const rect = dom.commandDialog.getBoundingClientRect();
+            if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dom.commandDialog.close();
+        });
+        document.addEventListener('click', (event) => {
+            for (const menu of dom.view.querySelectorAll('.message-menu[open]')) if (!menu.contains(event.target)) menu.open = false;
+        });
         dom.commandInput.addEventListener('keydown', (event) => {
             if (event.key === 'ArrowDown') { event.preventDefault(); state.commandIndex = Math.min(state.commandItems.length - 1, state.commandIndex + 1); renderCommandResults(); }
             else if (event.key === 'ArrowUp') { event.preventDefault(); state.commandIndex = Math.max(0, state.commandIndex - 1); renderCommandResults(); }
@@ -3619,8 +3649,8 @@
             }
             if (!dom.people.hidden) {
                 if (event.key === 'Escape') closePeople();
-                else trapFocus(event, dom.people);
             }
+            if (event.key === 'Escape') for (const menu of dom.view.querySelectorAll('.message-menu[open]')) { menu.open = false; menu.querySelector('summary')?.focus(); }
         });
         window.addEventListener('resize', () => { if (!isPhoneLayout()) setMobileDrawer(false); });
         window.addEventListener('focus', () => {
