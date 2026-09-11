@@ -47,6 +47,7 @@
         activeRoomId: null,
         activeChannelId: null,
         route: 'home',
+        listMode: 'communities',
         friends: [],
         inboxByChannel: new Map(),
         inboxLoadToken: 0,
@@ -299,11 +300,11 @@
         };
         setInert(dom.rail, mobileOpen || peopleOpen);
         setInert(dom.main, mobileOpen || peopleOpen);
-        setInert(dom.bottomNav, mobileOpen || peopleOpen);
+        setInert(dom.bottomNav, peopleOpen);
         setInert(dom.sidebar, peopleOpen);
         if (mobileOpen) {
             dom.sidebar.setAttribute('role', 'dialog');
-            dom.sidebar.setAttribute('aria-modal', 'true');
+            dom.sidebar.setAttribute('aria-label', 'Conversations');
         } else {
             dom.sidebar.removeAttribute('role');
             dom.sidebar.removeAttribute('aria-modal');
@@ -313,7 +314,7 @@
     function trapFocus(event, container) {
         if (event.key !== 'Tab' || !(container instanceof HTMLElement)) return;
         const focusable = Array.from(container.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'))
-            .filter((node) => node instanceof HTMLElement && node.getClientRects().length > 0);
+            .filter((node) => node instanceof HTMLElement && !node.closest('[inert]') && node.getClientRects().length > 0);
         if (!focusable.length) return;
         const first = focusable[0];
         const last = focusable.at(-1);
@@ -338,6 +339,8 @@
         dom.app.classList.toggle('mobile-drawer-open', next);
         dom.mobileDrawerScrim.hidden = !next;
         dom.mobileRooms.setAttribute('aria-expanded', String(next));
+        byId('mobile-home').setAttribute('aria-expanded', String(next));
+        byId('mobile-home').setAttribute('aria-controls', 'relay-sidebar');
         setDrawerAccessibility();
         if (next) {
             window.setTimeout(() => byId('command-button')?.focus(), 0);
@@ -566,6 +569,34 @@
             .reduce((total, entry) => total + Math.max(0, Number(entry?.unreadCount) || 0), 0);
     }
 
+    function prepareNavigation() {
+        const nav = byId('sidebar-home').parentElement;
+        const search = byId('command-button');
+        search.className = 'sidebar-page-button';
+        search.replaceChildren(element('span', { text: '⌕', 'aria-hidden': 'true' }), document.createTextNode('Search'));
+        byId('sidebar-home').after(search);
+        const join = byId('sidebar-discover');
+        join.replaceChildren(element('span', { text: '◌', 'aria-hidden': 'true' }), document.createTextNode('Join'));
+        dom.headerGuideButton.className = 'sidebar-page-button';
+        dom.headerGuideButton.replaceChildren(element('span', { text: '✦', 'aria-hidden': 'true' }), document.createTextNode('Guide'));
+        join.after(dom.headerGuideButton);
+        for (const id of ['header-search-button', 'connection-button', 'new-direct-button', 'create-room-button', 'join-room-button', 'mobile-rooms', 'mobile-friends', 'mobile-create']) {
+            byId(id).hidden = true;
+        }
+        const modes = element('div', { className: 'conversation-modes', role: 'group', ariaLabel: 'Conversation list' });
+        for (const [mode, label] of [['directs', 'Directs'], ['communities', 'Communities']]) {
+            modes.append(button(label, 'conversation-mode', () => {
+                state.listMode = mode;
+                renderSidebar();
+            }, { id: 'list-mode-' + mode }));
+        }
+        nav.after(modes);
+        const heading = dom.commandDialog.querySelector('.command-heading');
+        heading.append(button('×', 'bare-icon', () => dom.commandDialog.close(), { ariaLabel: 'Close search' }));
+        byId('mobile-inbox').querySelector('small').textContent = 'Notifications';
+        state.listMode = 'communities';
+    }
+
     function renderSidebar() {
         const profile = state.profile;
         dom.profileName.textContent = profile?.displayName ?? 'Relay member';
@@ -587,15 +618,21 @@
         const communityRooms = state.rooms.filter((room) => room.kind !== 'direct');
         for (const room of directRooms) dom.directList.append(roomButton(room, '•'));
         for (const room of communityRooms) {
-            dom.roomList.append(roomButton(room, '#'));
+            dom.roomList.append(roomButton(room, initials(room.name)));
             if (state.route === 'room' && room.id === state.activeRoomId) {
                 dom.roomList.append(renderCommunityChannels(room));
             }
         }
         dom.emptyDirectList.hidden = directRooms.length > 0;
         dom.emptyRoomList.hidden = communityRooms.length > 0;
+        const mode = state.listMode ?? 'communities';
+        dom.directList.closest('.sidebar-section').hidden = mode !== 'directs';
+        dom.roomList.closest('.sidebar-section').hidden = mode !== 'communities';
+        for (const name of ['directs', 'communities']) {
+            byId('list-mode-' + name)?.setAttribute('aria-pressed', String(mode === name));
+        }
 
-        const currentPage = state.route === 'friends' ? 'friends' : state.route === 'inbox' ? 'inbox' : state.route === 'home' ? 'home' : '';
+        const currentPage = ['friends', 'inbox', 'home', 'discover'].includes(state.route) ? state.route : '';
         for (const control of dom.sidebarPageButtons) {
             control.classList.toggle('is-active', control.id === 'sidebar-' + currentPage);
         }
@@ -852,7 +889,7 @@
         let room = null;
         if (state.route === 'friends') { title = 'Friends'; kicker = 'YOUR PEOPLE'; mark = '♧'; }
         else if (state.route === 'inbox') { title = 'Inbox'; kicker = 'WHAT NEEDS YOU'; mark = '⌁'; }
-        else if (state.route === 'discover') { title = 'Discover rooms'; kicker = 'PUBLIC SPACES'; mark = '◌'; }
+        else if (state.route === 'discover') { title = 'Join'; kicker = 'COMMUNITIES'; mark = '◌'; }
         else if (state.route === 'room') {
             room = activeRoom();
             const channel = activeChannel(room);
@@ -901,7 +938,7 @@
         const primary = element('article', { className: 'home-hero-card highlight' });
         primary.append(element('span', { className: 'section-kicker', text: 'START HERE' }), element('h3', { text: 'Create the space your group needs.' }), element('p', { text: 'Begin with a public room for discovery, or a private room with a password. You keep room settings and member controls in one place.' }));
         const actions = element('div', { className: 'home-actions' });
-        actions.append(button('Create a room', 'button primary', () => openRoomDialog('create')), button('Discover rooms', 'button secondary', () => void selectRoute('discover')));
+        actions.append(button('Join', 'button primary', () => void selectRoute('discover')), button('Friends', 'button secondary', () => void selectRoute('friends')));
         primary.append(actions);
         const summary = element('article', { className: 'home-hero-card home-stats' });
         summary.append(
@@ -997,7 +1034,10 @@
 
     function renderDiscoverView() {
         const page = element('section', { className: 'relay-page' });
-        page.append(element('h2', { text: 'Discover public rooms' }), element('p', { className: 'relay-page-lede', text: 'Only public rooms appear here. Private rooms remain hidden and require their exact name and password to join.' }));
+        page.append(element('h2', { text: 'Join Communities' }), element('p', { className: 'relay-page-lede', text: 'Find a public community, join a private community by name and password, or create your own.' }));
+        const actions = element('div', { className: 'home-actions join-actions' });
+        actions.append(button('Join private community', 'button secondary', () => openRoomDialog('join')), button('Create community', 'button primary', () => openRoomDialog('create')));
+        page.append(actions);
         const toolbar = element('div', { className: 'relay-page-toolbar' });
         const query = element('input', { placeholder: 'Search public rooms', ariaLabel: 'Search public rooms' });
         const run = () => void loadPublicRooms(query.value);
@@ -1008,7 +1048,7 @@
         if (!state.publicRooms.length) list.append(emptyState('◌', 'Find a public room', 'Search by name or refresh the directory to see spaces that are open to everyone.'));
         for (const room of state.publicRooms) {
             const row = element('article', { className: 'content-row' });
-            row.append(element('span', { className: 'content-row-avatar', text: '#' }));
+            row.append(element('span', { className: 'content-row-avatar', text: initials(room.name) }));
             const copy = element('div', { className: 'content-row-copy' });
             copy.append(element('strong', { text: room.name }), element('small', { text: [room.assistant_enabled ? 'Relay Guide' : null, room.ai_user_enabled ? 'AI users' : null, room.allow_author_colors ? 'Colors on' : 'Colors off'].filter(Boolean).join(' · ') || 'Public room' }));
             row.append(copy, button('Join', 'small-button primary', () => void joinPublicRoom(room)));
@@ -1789,6 +1829,7 @@
             cancelRoomHistoryLoad(previous.id, previousChannel?.id ?? null);
         }
         state.route = 'room';
+        state.listMode = room.kind === 'direct' ? 'directs' : 'communities';
         state.activeRoomId = room.id;
         state.activeChannelId = nextChannelId;
         void state.store?.saveActiveRoom(room.id, nextChannelId);
@@ -2518,11 +2559,11 @@
         } else if (state.route === 'friends') {
             dom.guideContent.append(guideCard('Connect safely', 'Add a friend with their short Unique ID. They decide whether to accept, and either person can remove the connection at any time.'));
         } else if (state.route === 'discover') {
-            dom.guideContent.append(guideCard('Find a public room', 'Only public rooms appear in Discover. Private rooms are never listed; join them with the exact room name and password.'));
+            dom.guideContent.append(guideCard('Join Communities', 'Search public communities on Join. For a private community, choose Join private community and enter its exact name and password. Create community is on the same page.'));
         } else {
             dom.guideContent.append(
-                guideCard('Start a conversation', 'Create a public room to make it discoverable, or a private room to require a password. Use Rooms on a phone to reach your conversations.'),
-                guideCard('Need a shortcut?', 'Search Relay from the header to jump between rooms, direct messages, friends, and pages.')
+                guideCard('Start a conversation', 'Use Friends for direct messages and Join to find or create communities. On a phone, Home opens your navigation and conversation lists.'),
+                guideCard('Need a shortcut?', 'Choose Search below Home, or press Ctrl K, to jump between communities, channels, direct messages, friends, and pages.')
             );
         }
         if (!dom.guideDialog.open) dom.guideDialog.showModal();
@@ -3290,8 +3331,8 @@
             { kind: 'page', mark: '✦', title: 'Home', subtitle: 'Relay overview', action: () => void selectRoute('home') },
             { kind: 'page', mark: '♧', title: 'Friends', subtitle: 'Friend requests and connections', action: () => void selectRoute('friends') },
             { kind: 'page', mark: '⌁', title: 'Inbox', subtitle: 'Requests and activity', action: () => void selectRoute('inbox') },
-            { kind: 'page', mark: '◌', title: 'Discover rooms', subtitle: 'Browse public rooms', action: () => void selectRoute('discover') },
-            ...state.rooms.map((room) => ({ kind: 'room', mark: room.kind === 'direct' ? '@' : '#', title: room.name, subtitle: room.kind === 'direct' ? 'Direct conversation' : (room.accessMode === 'private' ? 'Private room' : 'Public room'), action: () => void selectRoom(room.id) })),
+            { kind: 'page', mark: '◌', title: 'Join', subtitle: 'Find, join, or create communities', action: () => void selectRoute('discover') },
+            ...state.rooms.map((room) => ({ kind: 'room', mark: room.kind === 'direct' ? '@' : '◌', title: room.name, subtitle: room.kind === 'direct' ? 'Direct conversation' : (room.accessMode === 'private' ? 'Private room' : 'Public room'), action: () => void selectRoom(room.id) })),
             ...state.rooms
                 .filter((room) => room.kind === 'community')
                 .flatMap((room) => roomChannels(room)
@@ -3402,6 +3443,7 @@
     }
 
     function bindEvents() {
+        prepareNavigation();
         prepareProfileDialog();
         dom.authSignInForm.addEventListener('submit', (event) => { event.preventDefault(); void signIn(); });
         dom.authSignUpForm.addEventListener('submit', (event) => { event.preventDefault(); void signUp(); });
@@ -3437,7 +3479,7 @@
         byId('command-button').addEventListener('click', openCommandPalette);
         byId('close-people-button').addEventListener('click', closePeople);
         dom.peopleDrawerScrim.addEventListener('click', closePeople);
-        byId('mobile-home').addEventListener('click', () => void selectRoute('home'));
+        byId('mobile-home').addEventListener('click', () => setMobileDrawer(!state.mobileDrawerOpen, byId('mobile-home')));
         dom.mobileRooms.addEventListener('click', () => setMobileDrawer(!state.mobileDrawerOpen, dom.mobileRooms));
         byId('mobile-friends').addEventListener('click', () => void selectRoute('friends'));
         byId('mobile-inbox').addEventListener('click', () => void selectRoute('inbox'));
@@ -3531,7 +3573,7 @@
             if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); if (!dom.auth.hidden) return; openCommandPalette(); }
             if (state.mobileDrawerOpen) {
                 if (event.key === 'Escape') setMobileDrawer(false);
-                else trapFocus(event, dom.sidebar);
+                else trapFocus(event, dom.app);
             }
             if (!dom.people.hidden) {
                 if (event.key === 'Escape') closePeople();
