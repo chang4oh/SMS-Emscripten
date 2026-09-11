@@ -586,6 +586,7 @@ kbd { border: 1px solid rgba(211, 220, 255, .17); border-radius: 4px; padding: 1
 .relay-sidebar > .sidebar-section { flex: 1; display: flex; flex-direction: column; overflow: hidden; padding-top: 8px; padding-bottom: 12px; }
 .relay-sidebar .sidebar-section-heading { display: none; }
 .relay-sidebar .relay-room-list { align-content: start; max-height: none; }
+.relay-sidebar .room-glyph { display: grid; place-items: center; flex: 0 0 28px; width: 28px; min-height: 28px; border-radius: 8px; background: var(--relay-panel-hover); font-size: .72rem; }
 .home-destinations { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .home-destinations .button { min-width: 0; min-height: 44px; white-space: normal; }
 .header-actions .room-details-button { width: auto; min-height: 40px; padding: 0 10px; font-size: .78rem; font-weight: 650; border: 1px solid var(--relay-line); }
