@@ -512,6 +512,21 @@ async function profileForUniqueId(uniqueId: string) {
   return data as Row | null;
 }
 
+async function profileForFriendIdentifier(value: unknown) {
+  const identifier = normalizedText(value, 'Display name or Unique ID', 40);
+  if (UNIQUE_ID_PATTERN.test(identifier.toUpperCase())) {
+    return profileForUniqueId(identifier.toUpperCase());
+  }
+  const { data, error } = await admin
+    .from('profiles')
+    .select(PROFILE_FIELDS)
+    .eq('display_name_key', identifier.toLowerCase())
+    .is('deletion_requested_at', null)
+    .maybeSingle();
+  if (error) throw new RequestError(500, 'Could not find that person.');
+  return data as Row | null;
+}
+
 // The channel-safe aggregate projection is readable only by the service role
 // here. Convert it to a compact message-local summary before it leaves this
 // function; no reaction actor identifier is returned to the caller.
@@ -2332,7 +2347,8 @@ async function listFriends(user: User) {
 
 async function requestFriend(user: User, payload: Payload) {
   await requireRegistered(user);
-  const target = await profileForUniqueId(requiredUniqueId(payload.uniqueId));
+  // Older clients and profile actions still send uniqueId.
+  const target = await profileForFriendIdentifier(payload.identifier ?? payload.uniqueId);
   if (!target || target.user_id === user.id) throw new RequestError(400, 'Choose another registered user.');
   const { data: targetUser, error: targetUserError } = await admin.auth.admin.getUserById(target.user_id);
   if (targetUserError || !targetUser.user || !isRegisteredUser(targetUser.user)) {

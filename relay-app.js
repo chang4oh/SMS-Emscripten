@@ -964,14 +964,23 @@
 
     function renderFriendsView() {
         const page = element('section', { className: 'relay-page' });
-        page.append(element('h2', { text: 'Friends' }), element('p', { className: 'relay-page-lede', text: 'Add people by their short Unique ID. Each person chooses whether to accept a request.' }));
+        page.append(element('h2', { text: 'Friends' }), element('p', { className: 'relay-page-lede', text: 'Add someone by their unique display name or Unique ID. Each person chooses whether to accept a request.' }));
         const toolbar = element('div', { className: 'relay-page-toolbar' });
-        const input = element('input', { placeholder: 'U-ABCDEF123456', ariaLabel: 'Friend Unique ID', value: '' });
-        const add = button('Add friend', 'button primary', () => void requestFriend(input.value));
+        const input = element('input', { placeholder: 'Display name or Unique ID', ariaLabel: 'Friend display name or Unique ID', value: '' });
+        const submit = async () => {
+            if (add.disabled) return;
+            add.disabled = true;
+            try { await requestFriend(input.value); }
+            finally { add.disabled = false; }
+        };
+        const add = button('Add friend', 'button primary', () => void submit());
+        input.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); void submit(); }
+        });
         toolbar.append(input, add);
         page.append(toolbar);
         const list = element('div', { className: 'content-list' });
-        if (!state.friends.length) list.append(emptyState('♧', 'No friends or requests yet', 'Use a person’s Unique ID to send a friend request.'));
+        if (!state.friends.length) list.append(emptyState('♧', 'No friends or requests yet', 'Enter a person’s current display name or Unique ID to send a friend request.'));
         for (const friend of state.friends) list.append(friendRow(friend));
         page.append(list);
         dom.view.append(page);
@@ -2136,14 +2145,14 @@
         }
     }
 
-    async function requestFriend(uniqueId) {
-        const value = normalizeText(uniqueId).toUpperCase();
-        if (!value) { setStatus('Enter a person’s Unique ID first.', true); return; }
+    async function requestFriend(identifier) {
+        const value = normalizeText(identifier);
+        if (!value) { setStatus('Enter a person’s display name or Unique ID first.', true); return; }
         try {
-            await state.cloud.requestFriend(value);
+            const result = await state.cloud.requestFriend(value);
             await loadFriends();
             renderAll();
-            setStatus('Friend request sent.');
+            setStatus(result.status === 'accepted' ? 'You are now friends.' : 'Friend request sent.');
         } catch (error) { setStatus(errorMessage(error), true); }
     }
 

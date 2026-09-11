@@ -582,8 +582,8 @@
             return this.request('list_friends');
         }
 
-        requestFriend(uniqueId) {
-            return this.request('request_friend', { uniqueId });
+        requestFriend(identifier) {
+            return this.request('request_friend', { identifier });
         }
 
         acceptFriend(uniqueId) {
