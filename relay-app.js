@@ -1235,7 +1235,7 @@
             } else {
                 bar.append(button(label, 'reaction-chip' + (reaction.reactedByMe ? ' is-mine' : ''), () => {
                     void setMessageReaction(message, reaction.emoji, !reaction.reactedByMe);
-                }, { ariaLabel: action, title: action }));
+                }, { ariaLabel: action + ', ' + reaction.count + ' reactions', title: action, 'aria-pressed': String(reaction.reactedByMe) }));
             }
         }
         return bar;
@@ -1264,6 +1264,7 @@
         const run = (action) => { menu.open = false; action(message); };
         const refresh = () => {
         actions.replaceChildren(button('React', 'message-action-button', () => run(openReactionPicker)));
+        actions.append(button('Copy text', 'message-action-button', () => run((target) => void copyMessageText(target))));
         if (isOwnMessage(message)) {
             actions.append(button('Edit', 'message-action-button', () => run(openEditMessage)));
         }
@@ -1281,6 +1282,15 @@
         panel.append(actions);
         menu.append(panel);
         return menu;
+    }
+
+    async function copyMessageText(message) {
+        try {
+            await navigator.clipboard.writeText(message.body);
+            setStatus('Message copied.');
+        } catch {
+            setStatus('Could not copy automatically. Select the message text to copy it.', true);
+        }
     }
 
     function renderMessageAuthor(message) {
@@ -1317,7 +1327,7 @@
         const replyContext = renderReplyContext(message);
         if (replyContext) body.append(replyContext);
         const actions = renderMessageActions(messages);
-        if (actions) body.append(actions);
+        if (actions) meta.append(actions);
         body.append(element('p', { className: 'message-text', text: message.body }));
         const reactions = renderMessageReactions(message);
         if (reactions) body.append(reactions);

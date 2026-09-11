@@ -622,3 +622,27 @@ kbd { border: 1px solid rgba(211, 220, 255, .17); border-radius: 4px; padding: 1
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; } }
 @media (max-width: 1200px) { .relay-people { top: 64px; } }
+
+/* Compact conversation controls, with round people and a distinct Relay mark. */
+.relay-mark { background: url('relay-icon.svg') center / contain no-repeat; box-shadow: none; }
+.relay-mark i { display: none; }
+.profile-avatar, .profile-avatar.large, .content-row-avatar,
+.person-row .content-row-avatar, .direct-picker-row .content-row-avatar,
+.message-avatar { border-radius: 50%; overflow: hidden; }
+.message-meta { align-items: center; min-height: 30px; }
+.message-meta .message-menu { position: relative; margin: 0 0 0 3px; flex: 0 0 auto; }
+.message-menu > summary { min-height: 28px; width: 30px; line-height: 1; opacity: .55; }
+.message-group:hover .message-menu > summary, .message-menu:focus-within > summary { opacity: 1; }
+.message-menu-panel { position: absolute; z-index: 12; top: 100%; left: 0; width: 210px; max-width: calc(100vw - 100px); padding: 6px; background: #111318; box-shadow: 0 8px 24px #0006; }
+.message-menu-panel .message-actions { display: grid; width: 100%; gap: 2px; }
+.message-menu-panel .message-action-button { width: 100%; min-height: 36px; text-align: left; background: transparent; font-weight: 500; border: 0; }
+.message-menu-panel .message-action-button:hover, .message-menu-panel .message-action-button:focus-visible { background: #5865f2; color: white; }
+.message-menu-panel .message-action-button.danger { color: #ff858b; }
+.message-menu-panel .message-action-button.danger:hover { background: #a52e39; color: white; }
+.message-reactions { gap: 5px; margin-top: 5px; }
+.reaction-chip { min-height: 28px; padding: 3px 8px; border-radius: 7px; border-color: transparent; background: #24262f; font-size: .8rem; }
+.reaction-chip.is-mine { color: #e0e3ff; border-color: #7981ef; background: #5865f233; }
+@media (max-width: 760px) {
+    .message-menu-panel { position: fixed; top: auto; bottom: calc(84px + env(safe-area-inset-bottom)); left: 16px; right: 16px; width: auto; max-width: none; max-height: 50dvh; overflow: auto; }
+    .message-menu > summary { min-height: 36px; width: 36px; opacity: 1; }
+}
