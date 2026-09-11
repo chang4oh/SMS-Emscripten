@@ -54,6 +54,7 @@ if (EMSCRIPTEN)
             relay-app.js
             styles.css
             relay.css
+            relay-icon.svg
     )
 
     set(WEB_ASSET_OUTPUTS)
