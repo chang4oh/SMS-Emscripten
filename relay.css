@@ -579,6 +579,16 @@ kbd { border: 1px solid rgba(211, 220, 255, .17); border-radius: 4px; padding: 1
 .conversation-mode { flex: 1; min-height: 40px; border: 0; border-radius: 8px; background: transparent; color: var(--relay-muted); font: inherit; cursor: pointer; }
 .conversation-mode[aria-pressed="true"] { color: var(--relay-text); background: var(--relay-elevated, #303442); }
 .conversation-mode:focus-visible { outline: 2px solid #9295ff; outline-offset: 2px; }
+.sidebar-brand { display: flex; align-items: center; gap: 12px; padding: 18px 19px 10px; flex-shrink: 0; }
+.sidebar-brand .relay-mark { width: 32px; height: 32px; }
+.sidebar-nav, .conversation-modes { flex-shrink: 0; }
+.conversation-modes { margin: 10px 10px 0; padding: 4px; border: 1px solid var(--relay-line); border-radius: 12px; }
+.relay-sidebar > .sidebar-section { flex: 1; display: flex; flex-direction: column; overflow: hidden; padding-top: 8px; padding-bottom: 12px; }
+.relay-sidebar .sidebar-section-heading { display: none; }
+.relay-sidebar .relay-room-list { align-content: start; max-height: none; }
+.home-destinations { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.home-destinations .button { min-width: 0; min-height: 44px; white-space: normal; }
+.header-actions .room-details-button { width: auto; min-height: 40px; padding: 0 10px; font-size: .78rem; font-weight: 650; border: 1px solid var(--relay-line); }
 .join-actions { margin-bottom: 20px; }
 .command-heading > :first-child { flex: 1; }
 .sidebar-top { justify-content: flex-end; min-height: 0; }

@@ -571,6 +571,9 @@
 
     function prepareNavigation() {
         const nav = byId('sidebar-home').parentElement;
+        const brand = element('div', { className: 'sidebar-brand', ariaLabel: 'Relay' });
+        brand.append(element('span', { className: 'relay-mark', 'aria-hidden': 'true' }, [element('i'), element('i'), element('i')]), element('strong', { text: 'Relay' }));
+        nav.before(brand);
         const search = byId('command-button');
         search.className = 'sidebar-page-button';
         search.replaceChildren(element('span', { text: '⌕', 'aria-hidden': 'true' }), document.createTextNode('Search'));
@@ -580,9 +583,11 @@
         dom.headerGuideButton.className = 'sidebar-page-button';
         dom.headerGuideButton.replaceChildren(element('span', { text: '✦', 'aria-hidden': 'true' }), document.createTextNode('Guide'));
         join.after(dom.headerGuideButton);
-        for (const id of ['header-search-button', 'connection-button', 'new-direct-button', 'create-room-button', 'join-room-button', 'mobile-rooms', 'mobile-friends', 'mobile-create']) {
+        for (const id of ['sidebar-friends', 'sidebar-inbox', 'sidebar-discover', 'header-guide-button', 'header-search-button', 'connection-button', 'new-direct-button', 'create-room-button', 'join-room-button', 'mobile-rooms', 'mobile-friends', 'mobile-create']) {
             byId(id).hidden = true;
         }
+        byId('header-people-button').textContent = 'Details';
+        byId('header-people-button').classList.add('room-details-button');
         const modes = element('div', { className: 'conversation-modes', role: 'group', ariaLabel: 'Conversation list' });
         for (const [mode, label] of [['directs', 'Directs'], ['communities', 'Communities']]) {
             modes.append(button(label, 'conversation-mode', () => {
@@ -936,9 +941,15 @@
         );
         const hero = element('div', { className: 'home-hero' });
         const primary = element('article', { className: 'home-hero-card highlight' });
-        primary.append(element('span', { className: 'section-kicker', text: 'START HERE' }), element('h3', { text: 'Create the space your group needs.' }), element('p', { text: 'Begin with a public room for discovery, or a private room with a password. You keep room settings and member controls in one place.' }));
+        primary.append(element('span', { className: 'section-kicker', text: 'START HERE' }), element('h3', { text: 'Where would you like to go?' }), element('p', { text: 'Find your people, catch up on messages, or join a community.' }));
         const actions = element('div', { className: 'home-actions' });
-        actions.append(button('Join', 'button primary', () => void selectRoute('discover')), button('Friends', 'button secondary', () => void selectRoute('friends')));
+        actions.classList.add('home-destinations');
+        actions.append(
+            button('Friends' + (hasPendingFriends() ? ' · ' + hasPendingFriends() + ' requests' : ''), 'button secondary', () => void selectRoute('friends')),
+            button('Inbox' + (unreadMessageCount() ? ' · ' + unreadMessageCount() + ' unread' : ''), 'button secondary', () => void selectRoute('inbox')),
+            button('Join', 'button primary', () => void selectRoute('discover')),
+            button('Guide', 'button secondary', openGuide)
+        );
         primary.append(actions);
         const summary = element('article', { className: 'home-hero-card home-stats' });
         summary.append(
@@ -1978,7 +1989,7 @@
                 focusComposer: Boolean(viewport?.inputFocused)
             } });
             if (!history.next) setStatus('');
-            else if (automatic) setStatus('Loading earlier messages… ' + history.loadedMessages + ' loaded');
+            else if (automatic) setStatus('');
         } catch (error) {
             if (!history.halted) history.seenCursors.delete(cursorKey);
             if (isCurrentRoomHistoryLoad(room, channel, token, history)) {
@@ -2003,7 +2014,7 @@
         const pendingHistory = createRoomHistoryState(null, token);
         pendingHistory.initialLoading = true;
         state.cursorsByRoom.set(key, pendingHistory);
-        setStatus('Loading ' + (channel ? '#' + channel.name : 'room') + ' history…');
+        setStatus('');
         renderAll({ room: { viewport: captureRoomViewport(room.id, channelId), scrollBehavior: 'preserve' } });
         try {
             const subscribe = channelId && typeof state.cloud.subscribeToChannel === 'function'
@@ -2069,7 +2080,7 @@
             if (room.kind === 'community') void loadRoomAppConnections(room, true);
             scheduleChannelRead(room, channel, 0);
             if (history.next) {
-                setStatus('Loading earlier messages… ' + initialPage.length + ' loaded');
+                setStatus('');
                 queueRoomHistoryLoad(room, channel, token);
             } else {
                 setStatus('');
@@ -2088,7 +2099,7 @@
         if (!history?.next || history.loading || history.halted) return;
         if (history.autoTimer) window.clearTimeout(history.autoTimer);
         history.autoTimer = null;
-        setStatus('Loading earlier messages…');
+        setStatus('');
         await loadNextHistoryPage(room, channel, history.token, false);
     }
 
