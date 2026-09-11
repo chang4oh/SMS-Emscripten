@@ -1160,7 +1160,17 @@
             ));
         }
         const messages = messagesFor(room.id, channelId);
-        if (!messages.length) {
+        const historyState = roomHistoryPresentation(cursor, messages.length);
+        if (historyState !== 'ready') {
+            const notice = element('div', { className: 'room-history-notice', role: 'status' });
+            notice.append(element('p', { text: historyState === 'error'
+                ? 'Conversation could not be loaded. Your messages have not been removed.'
+                : messages.length ? 'Refreshing conversation…' : 'Loading conversation…' }));
+            if (historyState === 'error') notice.append(button('Retry', 'small-button', () => void loadRoom(room, channel)));
+            scroll.append(notice);
+        }
+        scroll.setAttribute('aria-busy', String(historyState === 'loading'));
+        if (!messages.length && historyState === 'ready') {
             const welcome = element('div', { className: 'message-welcome' });
             const welcomeCopy = room.kind === 'direct'
                 ? 'This direct conversation is private to the two people in it.'
@@ -1168,7 +1178,7 @@
                     ? 'You’re at the beginning of #' + channel.name + '.'
                     : room.accessMode === 'private'
                         ? 'This private community is ready for the people you invited.'
-                        : 'Start the conversation. Public communities are listed in Discover.';
+                        : 'Start the conversation. Public communities are listed in Join.';
             const welcomeTitle = room.kind === 'direct' ? 'Welcome to ' + room.name : (channel ? '#' + channel.name : 'Welcome to ' + room.name);
             welcome.append(element('h2', { text: welcomeTitle }), element('p', { text: welcomeCopy }));
             scroll.append(welcome);
@@ -1866,6 +1876,12 @@
         };
     }
 
+    function roomHistoryPresentation(history, messageCount) {
+        if (history?.initialError) return 'error';
+        if (history?.initialLoading || (!history && !messageCount)) return 'loading';
+        return 'ready';
+    }
+
     function isCurrentRoomHistoryLoad(room, channel, token, history) {
         const channelId = channel?.id ?? null;
         return state.route === 'room'
@@ -1984,7 +2000,11 @@
         state.activeChannelId = channelId;
         const token = ++state.roomLoadToken;
         cancelRoomHistoryLoad(room.id, channelId);
+        const pendingHistory = createRoomHistoryState(null, token);
+        pendingHistory.initialLoading = true;
+        state.cursorsByRoom.set(key, pendingHistory);
         setStatus('Loading ' + (channel ? '#' + channel.name : 'room') + ' history…');
+        renderAll({ room: { viewport: captureRoomViewport(room.id, channelId), scrollBehavior: 'preserve' } });
         try {
             const subscribe = channelId && typeof state.cloud.subscribeToChannel === 'function'
                 ? state.cloud.subscribeToChannel.bind(state.cloud)
@@ -2055,7 +2075,9 @@
                 setStatus('');
             }
         } catch (error) {
-            if (token !== state.roomLoadToken) return;
+            if (!isCurrentRoomHistoryLoad(room, channel, token, pendingHistory)) return;
+            pendingHistory.initialLoading = false;
+            pendingHistory.initialError = true;
             setStatus('Room history could not be loaded. ' + errorMessage(error), true);
             renderAll();
         }
