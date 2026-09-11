@@ -1178,6 +1178,33 @@ async function archiveChannel(user: User, payload: Payload) {
   return { archived: true, channel: { ...publicChannel(channel, room), archived: true } };
 }
 
+async function deleteChannel(user: User, payload: Payload) {
+  const roomId = requiredUuid(payload.roomId, 'Room');
+  const channelId = requiredUuid(payload.channelId, 'Channel');
+  await requireManager(roomId, user);
+  await ensureNotBanned(roomId, user.id);
+  const room = await availableRoomById(roomId);
+  requireCommunityRoom(room);
+  const channel = await channelForRoom(room, channelId, true);
+  if (channel.is_default) throw new RequestError(400, 'The default channel cannot be deleted.');
+  const confirmName = normalizedText(payload.confirmName, 'Confirmation', 80);
+  if (confirmName !== channel.name) throw new RequestError(400, 'Type the exact channel name to confirm.');
+  const { data, error } = await admin.rpc('delete_room_channel', {
+    p_room_id: roomId, p_channel_id: channelId, p_actor_id: user.id, p_confirm_name: confirmName,
+  });
+  if (error) throw new RequestError(409, 'Channel deletion is unavailable or blocked by a retention hold. No deletion was committed; Archive is still available.');
+  if (!data) throw new RequestError(404, 'Channel unavailable.');
+  let imageCleanupPending = false;
+  try {
+    const { error } = await admin.storage.from('relay-images').remove(['channels/' + roomId + '/' + channelId + '.webp']);
+    if (error) {
+      const status = error as { status?: number | string; statusCode?: number | string };
+      imageCleanupPending = String(status.status ?? status.statusCode) !== '404';
+    }
+  } catch { imageCleanupPending = true; }
+  return { deleted: true, channel_id: channelId, image_cleanup_pending: imageCleanupPending };
+}
+
 async function listMessages(user: User, payload: Payload) {
   const roomId = requiredUuid(payload.roomId, 'Room');
   await activeMembership(roomId, user.id);
@@ -2619,6 +2646,66 @@ async function closeRoomAsPlatformAdmin(user: User, payload: Payload) {
   return { closed: true, site_role: role };
 }
 
+const IMAGE_BUCKET = 'relay-images';
+
+async function imageTarget(user: User, payload: Payload, writing: boolean) {
+  if (payload.kind === 'profile') {
+    const profile = writing ? await profileFor(user.id) : await profileForUniqueId(requiredUniqueId(payload.uniqueId));
+    if (!profile) throw new RequestError(404, 'Profile unavailable.');
+    return 'profiles/' + profile.user_id + '/avatar.webp';
+  }
+  if (payload.kind !== 'channel') throw new RequestError(400, 'Choose a profile or channel image.');
+  const roomId = requiredUuid(payload.roomId, 'Room');
+  if (writing) await requireManager(roomId, user);
+  else await activeMembership(roomId, user.id);
+  await ensureNotBanned(roomId, user.id);
+  const room = await availableRoomById(roomId);
+  requireCommunityRoom(room);
+  const channel = await channelForRoom(room, requiredUuid(payload.channelId, 'Channel'), !writing);
+  return 'channels/' + roomId + '/' + channel.id + '.webp';
+}
+
+function decodedImage(value: unknown) {
+  if (typeof value !== 'string' || value.length > 140000) throw new RequestError(400, 'Image must be under 100 KB.');
+  let binary: string;
+  try { binary = atob(value); } catch { throw new RequestError(400, 'Invalid image.'); }
+  if (binary.length < 16 || binary.length > 102400 || binary.slice(0, 4) !== 'RIFF' || binary.slice(8, 12) !== 'WEBP') {
+    throw new RequestError(400, 'Use a WebP image under 100 KB.');
+  }
+  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+}
+
+async function readImage(user: User, payload: Payload) {
+  const path = await imageTarget(user, payload, false);
+  const { data } = await admin.storage.from(IMAGE_BUCKET).createSignedUrl(path, 60);
+  return { url: data?.signedUrl ?? null };
+}
+
+async function uploadImage(user: User, payload: Payload) {
+  const path = await imageTarget(user, payload, true);
+  const bytes = decodedImage(payload.image);
+  // Private bucket: all access is mediated by the authenticated API.
+  const { data: bucket } = await admin.storage.getBucket(IMAGE_BUCKET);
+  if (!bucket) {
+    const { error } = await admin.storage.createBucket(IMAGE_BUCKET, {
+      public: false, fileSizeLimit: 102400, allowedMimeTypes: ['image/webp'],
+    });
+    if (error && !(await admin.storage.getBucket(IMAGE_BUCKET)).data) throw new RequestError(500, 'Image storage is unavailable.');
+  }
+  const { error } = await admin.storage.from(IMAGE_BUCKET).upload(path, bytes, {
+    contentType: 'image/webp', upsert: true, cacheControl: '0',
+  });
+  if (error) throw new RequestError(500, 'Could not save image.');
+  return { saved: true };
+}
+
+async function removeImage(user: User, payload: Payload) {
+  const path = await imageTarget(user, payload, true);
+  const { error } = await admin.storage.from(IMAGE_BUCKET).remove([path]);
+  if (error) throw new RequestError(500, 'Could not remove image.');
+  return { removed: true };
+}
+
 Deno.serve(async (request) => {
   if (request.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: responseHeaders(request) });
@@ -2641,6 +2728,10 @@ Deno.serve(async (request) => {
     }
 
     switch (action) {
+      case 'delete_channel': return json(request, await deleteChannel(user, payload));
+      case 'read_image': return json(request, await readImage(user, payload));
+      case 'upload_image': return json(request, await uploadImage(user, payload));
+      case 'remove_image': return json(request, await removeImage(user, payload));
       case 'account_deletion_status':
         return json(request, await accountDeletionStatus(user));
       case 'begin_account_deletion':

@@ -67,6 +67,13 @@ async function purgeAccount(userId: string) {
   }
   if (prepared !== true) return true;
 
+  // Avatar content follows the same 30-day hold as the account. Signed image
+  // URLs cannot be renewed after deletion starts; remove the object at purge.
+  if (!await removeAccountAvatar(userId)) {
+    await releaseClaim(userId, 'Account image cleanup failed.');
+    return false;
+  }
+
   // Auth Admin deletion is the only supported route for permanently removing
   // an Auth account. The preceding RPC already deletes authored messages and
   // removes direct-conversation links so a peer's direct-message history is
@@ -78,6 +85,17 @@ async function purgeAccount(userId: string) {
     return false;
   }
   return true;
+}
+
+async function removeAccountAvatar(userId: string) {
+  const { data: bucket, error: bucketError } = await admin.storage.getBucket('relay-images');
+  if (bucketError) {
+    const status = bucketError as { status?: number | string; statusCode?: number | string };
+    return String(status.status) === '404' || String(status.statusCode) === '404';
+  }
+  if (!bucket) return false;
+  const { error } = await admin.storage.from('relay-images').remove(['profiles/' + userId + '/avatar.webp']);
+  return !error;
 }
 
 Deno.serve(async (request) => {

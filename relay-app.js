@@ -78,6 +78,7 @@
         channelReadTimers: new Map(),
         draftsByRoom: new Map(),
         repliesByRoom: new Map(),
+        imageRequests: new Map(),
         moderationByRoom: new Map(),
         editingMessage: null,
         reactingMessage: null,
@@ -119,6 +120,62 @@
     function initials(value) {
         const words = String(value ?? '').trim().split(/\s+/).filter(Boolean);
         return (words.slice(0, 2).map((word) => word[0]).join('') || '?').toLocaleUpperCase();
+    }
+
+    function attachImage(node, target) {
+        if (!state.cloud || !state.auth.userId || (target.kind === 'profile' && !target.uniqueId)) return node;
+        const key = JSON.stringify(target);
+        let cached = state.imageRequests.get(key);
+        if (!cached || cached.expires < Date.now()) {
+            cached = { expires: Date.now() + 50000, promise: state.cloud.request('read_image', target).catch(() => ({ url: null })) };
+            state.imageRequests.set(key, cached);
+        }
+        const account = state.auth.userId;
+        cached.promise.then(({ url }) => {
+            if (!url || state.auth.userId !== account || state.imageRequests.get(key) !== cached) return;
+            const img = element('img', { className: 'uploaded-image', alt: '', src: url });
+            img.addEventListener('load', () => {
+                if (state.auth.userId === account && state.imageRequests.get(key) === cached) node.replaceChildren(img);
+            });
+        });
+        return node;
+    }
+
+    function imageControls(target, onSaved) {
+        const controls = element('div', { className: 'image-upload-controls' });
+        const input = element('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', ariaLabel: 'Upload ' + target.kind + ' image' });
+        const status = element('span', { role: 'status', className: 'field-help' });
+        input.addEventListener('change', async () => {
+            const file = input.files?.[0];
+            if (!file) return;
+            input.disabled = true;
+            status.textContent = 'Preparing image…';
+            try {
+                if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) throw new Error('Choose a PNG, JPEG, or WebP image under 5 MB.');
+                const bitmap = await createImageBitmap(file);
+                const canvas = document.createElement('canvas');
+                canvas.width = canvas.height = 256;
+                const size = Math.min(bitmap.width, bitmap.height);
+                canvas.getContext('2d').drawImage(bitmap, (bitmap.width - size) / 2, (bitmap.height - size) / 2, size, size, 0, 0, 256, 256);
+                bitmap.close();
+                const encoded = canvas.toDataURL('image/webp', .8);
+                if (!encoded.startsWith('data:image/webp;base64,')) throw new Error('This browser cannot prepare WebP images.');
+                await state.cloud.request('upload_image', { ...target, image: encoded.split(',')[1] });
+                state.imageRequests.clear();
+                status.textContent = 'Image saved.';
+                onSaved();
+            } catch (error) { status.textContent = errorMessage(error); }
+            finally { input.disabled = false; input.value = ''; }
+        });
+        controls.append(input, button('Remove image', 'small-button', async () => {
+            try {
+                await state.cloud.request('remove_image', target);
+                state.imageRequests.clear();
+                status.textContent = 'Image removed.';
+                onSaved();
+            } catch (error) { status.textContent = errorMessage(error); }
+        }), status);
+        return controls;
     }
 
     function normalizeText(value) {
@@ -203,6 +260,7 @@
         state.channelReadTimers.clear();
         state.draftsByRoom.clear();
         state.repliesByRoom.clear();
+        state.imageRequests.clear();
         state.moderationByRoom.clear();
         state.editingMessage = null;
         state.reactingMessage = null;
@@ -571,6 +629,12 @@
     }
 
     function prepareNavigation() {
+        dom.channelArchiveAction.after(button('Delete channel', 'button danger', () => {
+            const target = state.channelDialog;
+            const room = state.rooms.find((item) => item.id === target?.roomId);
+            const channel = room?.channels?.find((item) => item.id === target?.channelId);
+            if (channel) openChannelDialog(room, 'delete', channel);
+        }, { id: 'channel-delete-action', hidden: true }));
         const nav = byId('sidebar-home').parentElement;
         const brand = element('div', { className: 'sidebar-brand', ariaLabel: 'Relay' });
         brand.append(element('span', { className: 'relay-mark', 'aria-hidden': 'true' }, [element('i'), element('i'), element('i')]), element('strong', { text: 'Relay' }));
@@ -609,6 +673,7 @@
         dom.profileName.textContent = profile?.displayName ?? 'Relay member';
         dom.profileUniqueId.textContent = profile?.uniqueId ?? '—';
         dom.profileAvatar.textContent = initials(profile?.displayName);
+        attachImage(dom.profileAvatar, { kind: 'profile', uniqueId: profile?.uniqueId });
         dom.railProfileInitials.textContent = initials(profile?.displayName);
         const pending = hasPendingFriends();
         const unread = unreadMessageCount();
@@ -686,7 +751,7 @@
     function renderCommunityChannelRow(room, channel, archived = false) {
         const isActive = channel.id === activeChannel(room)?.id;
         const row = element('div', { className: 'room-channel-row' + (archived ? ' is-archived' : '') });
-        const label = '# ' + channel.name + (archived ? ' · archived' : '');
+        const label = channel.name + (archived ? ' · archived' : '');
         const unread = Math.max(0, Number(inboxEntryFor(room, channel).unreadCount) || 0);
         const control = element('button', {
             type: 'button',
@@ -700,6 +765,7 @@
         if (activeRoomAppInstallations(room, channel).length) {
             control.append(element('span', { className: 'connected-app-marker', text: '↗', title: 'Connected App active', 'aria-hidden': 'true' }));
         }
+        control.prepend(attachImage(element('span', { className: 'channel-icon', text: '#' }), { kind: 'channel', roomId: room.remoteId, channelId: channel.id }));
         row.append(control);
         if (unread) row.append(element('b', { className: 'room-unread channel-unread', text: unread > 99 ? '99+' : String(unread), 'aria-hidden': 'true' }));
         if (!archived && roomCapabilities(room).can_manage_channels) {
@@ -812,15 +878,22 @@
 
     function openChannelDialog(room, mode = 'create', channel = null) {
         if (!room || room.kind === 'direct' || !roomCapabilities(room).can_manage_channels) return;
-        if ((mode === 'rename' || mode === 'archive') && !channel) return;
+        if (['rename', 'archive', 'delete'].includes(mode) && !channel) return;
         state.channelDialog = { roomId: room.id, channelId: channel?.id ?? null, mode };
         dom.channelDialogMode.value = mode;
         dom.channelDialogError.textContent = '';
         dom.channelNameFields.hidden = mode === 'archive';
-        dom.channelArchiveFields.hidden = mode !== 'archive';
+        dom.channelArchiveFields.hidden = !['archive', 'delete'].includes(mode);
+        dom.channelArchiveFields.querySelector('p').textContent = mode === 'delete'
+            ? 'Permanently delete this channel and its messages? This cannot be undone. Type the exact channel name to confirm. Account retention holds may prevent deletion.'
+            : 'Archive this text channel? Its retained history stays readable, but posting, reactions, and edits will stop.';
+        byId('channel-delete-action').hidden = mode !== 'rename' || Boolean(channel?.isDefault);
         dom.channelArchiveAction.hidden = mode !== 'rename' || Boolean(channel?.isDefault);
-        dom.channelNameInput.value = mode === 'create' ? '' : (channel?.name ?? '');
-        const copy = mode === 'archive'
+        dom.channelNameInput.value = mode === 'create' || mode === 'delete' ? '' : (channel?.name ?? '');
+        dom.channelNameFields.querySelector('label').textContent = mode === 'delete' ? 'Type ' + channel.name + ' to confirm' : 'Channel name';
+        dom.channelForm.querySelector('.image-upload-controls')?.remove();
+        if (channel && mode === 'rename') dom.channelNameFields.after(imageControls({ kind: 'channel', roomId: room.remoteId, channelId: channel.id }, renderAll));
+        const copy = mode === 'delete' ? ['DELETE CHANNEL', 'Delete #' + channel.name, 'Permanently delete'] : mode === 'archive'
             ? ['ARCHIVE CHANNEL', 'Archive #' + channel.name, 'Archive channel']
             : mode === 'rename'
                 ? ['CHANNEL SETTINGS', 'Manage #' + channel.name, 'Save channel']
@@ -828,8 +901,8 @@
         dom.channelDialogKicker.textContent = copy[0];
         dom.channelDialogTitle.textContent = copy[1];
         dom.submitChannelDialog.textContent = copy[2];
-        dom.submitChannelDialog.classList.toggle('danger', mode === 'archive');
-        dom.submitChannelDialog.classList.toggle('primary', mode !== 'archive');
+        dom.submitChannelDialog.classList.toggle('danger', mode === 'archive' || mode === 'delete');
+        dom.submitChannelDialog.classList.toggle('primary', mode !== 'archive' && mode !== 'delete');
         if (!dom.channelDialog.open) dom.channelDialog.showModal();
         window.setTimeout(() => (mode === 'archive' ? dom.submitChannelDialog : dom.channelNameInput)?.focus(), 0);
     }
@@ -858,6 +931,22 @@
                 return;
             }
             if (!channel) throw new Error('That channel is no longer available.');
+            if (target.mode === 'delete') {
+                if (channel.isDefault) throw new Error('The default channel cannot be deleted.');
+                if (name !== channel.name) throw new Error('Type the exact channel name to confirm deletion.');
+                const result = await state.cloud.request('delete_channel', { roomId: room.remoteId, channelId: channel.id, confirmName: name });
+                if (!result?.deleted) throw new Error('Deletion was not confirmed.');
+                cancelRoomHistoryLoad(room.id, channel.id);
+                const key = conversationKey(room.id, channel.id);
+                for (const map of [state.messagesByRoom, state.cursorsByRoom, state.draftsByRoom, state.repliesByRoom, state.typingByRoom]) map.delete(key);
+                room.channels = room.channels.filter((item) => item.id !== channel.id);
+                publishChannelLifecycle(room, 'deleted', channel.id);
+                closeChannelDialog();
+                if (state.activeRoomId === room.id && state.activeChannelId === channel.id) await selectChannel(room.id, defaultChannelFor(room)?.id ?? null);
+                else renderAll();
+                setStatus('Channel and messages permanently deleted.' + (result.image_cleanup_pending ? ' Image cleanup requires a retry by maintenance.' : ''));
+                return;
+            }
             if (target.mode === 'rename') {
                 if (!name) throw new Error('Enter a channel name.');
                 if (name === channel.name) { closeChannelDialog(); return; }
@@ -1001,7 +1090,7 @@
 
     function friendRow(friend) {
         const row = element('article', { className: 'content-row' });
-        row.append(element('span', { className: 'content-row-avatar', text: initials(friend.display_name) }));
+        row.append(attachImage(element('span', { className: 'content-row-avatar', text: initials(friend.display_name) }), { kind: 'profile', uniqueId: friend.unique_id }));
         const copy = element('div', { className: 'content-row-copy' });
         const stateLabel = friend.status === 'accepted' ? 'Friends' : friend.direction === 'incoming' ? 'Wants to connect' : 'Request sent';
         copy.append(element('strong', { text: friend.display_name ?? 'Relay member' }), element('small', { text: (friend.unique_id ?? '—') + ' · ' + stateLabel }));
@@ -1099,7 +1188,7 @@
         }
         for (const friend of friends) {
             const row = element('div', { className: 'direct-picker-row' });
-            row.append(element('span', { className: 'content-row-avatar', text: initials(friend.display_name) }));
+            row.append(attachImage(element('span', { className: 'content-row-avatar', text: initials(friend.display_name) }), { kind: 'profile', uniqueId: friend.unique_id }));
             const copy = element('div', { className: 'content-row-copy' });
             copy.append(element('strong', { text: friend.display_name ?? 'Relay member' }), element('small', { text: friend.unique_id ?? '—' }));
             row.append(copy, button('Message', 'small-button primary', () => void startDirect(friend)));
@@ -1326,6 +1415,7 @@
         const group = element('article', { className: 'message-group' });
         const avatar = element('span', { className: 'message-avatar', text: initials(message.authorDisplayName) });
         avatar.style.setProperty('--author-color', authorColor);
+        attachImage(avatar, { kind: 'profile', uniqueId: message.authorUniqueId });
         const body = element('div', { className: 'message-body' });
         const meta = element('div', { className: 'message-meta' });
         const name = renderMessageAuthor(message);
@@ -2578,6 +2668,13 @@
         if (!profile) return;
         setMobileDrawer(false);
         dom.profileDialogAvatar.textContent = initials(profile.displayName);
+        attachImage(dom.profileDialogAvatar, { kind: 'profile', uniqueId: profile.uniqueId });
+        dom.profileForm.querySelector('.image-upload-controls')?.remove();
+        dom.profileForm.querySelector('.profile-dialog-identity').after(imageControls({ kind: 'profile' }, () => {
+            dom.profileDialogAvatar.textContent = initials(state.profile.displayName);
+            attachImage(dom.profileDialogAvatar, { kind: 'profile', uniqueId: state.profile.uniqueId });
+            renderAll();
+        }));
         dom.profileDialogCurrentName.textContent = profile.displayName;
         dom.profileDialogCurrentId.textContent = profile.uniqueId;
         dom.profileDisplayName.value = profile.displayName;
@@ -2602,7 +2699,7 @@
             const result = await state.cloud.getProfile(normalizedId);
             const profile = result.profile ?? result;
             const identity = element('div', { className: 'profile-view-identity' });
-            identity.append(element('span', { className: 'profile-avatar large', text: initials(profile.display_name) }));
+            identity.append(attachImage(element('span', { className: 'profile-avatar large', text: initials(profile.display_name) }), { kind: 'profile', uniqueId: profile.unique_id }));
             const copy = element('div');
             copy.append(element('strong', { text: profile.display_name ?? 'Relay member' }), element('small', { text: profile.unique_id ?? normalizedId }));
             identity.append(copy);
@@ -2888,6 +2985,7 @@
             await state.store.saveProfile(state.profile);
             renderAll();
             dom.profileDialogAvatar.textContent = initials(state.profile.displayName);
+            attachImage(dom.profileDialogAvatar, { kind: 'profile', uniqueId: state.profile.uniqueId });
             dom.profileDialogCurrentName.textContent = state.profile.displayName;
             dom.profileDialogCurrentId.textContent = state.profile.uniqueId;
             dom.profileError.textContent = 'Saved.';
@@ -3327,7 +3425,7 @@
         const capabilities = roomCapabilities(room);
         for (const member of state.members) {
             const row = element('div', { className: 'person-row' });
-            row.append(element('span', { className: 'content-row-avatar', text: initials(member.display_name) }));
+            row.append(attachImage(element('span', { className: 'content-row-avatar', text: initials(member.display_name) }), { kind: 'profile', uniqueId: member.unique_id }));
             const copy = element('div', { className: 'person-row-copy' });
             copy.append(element('strong', { text: member.display_name ?? 'Relay member' }), element('small', { text: member.unique_id ?? 'Archived identity' }));
             row.append(copy, element('span', { className: 'person-role', text: member.role ?? 'member' }));
@@ -3346,7 +3444,12 @@
                     actions.append(button('Ban', 'small-button danger', () => void banRoomMember(room, member)));
                 }
             }
-            if (actions.childElementCount) row.append(actions);
+            if (actions.childElementCount) {
+                const menu = element('details', { className: 'member-menu' });
+                menu.append(element('summary', { text: '…', ariaLabel: 'Options for ' + member.display_name }), actions);
+                actions.addEventListener('click', () => { menu.open = false; });
+                row.append(menu);
+            }
             section.append(row);
         }
         dom.peopleContent.append(section);
