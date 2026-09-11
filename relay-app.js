@@ -655,7 +655,7 @@
         byId('header-people-button').setAttribute('aria-label', 'Member list');
         byId('header-people-button').title = 'Toggle member list';
         const modes = element('div', { className: 'conversation-modes', role: 'group', ariaLabel: 'Conversation list' });
-        for (const [mode, label] of [['directs', 'Directs'], ['communities', 'Communities']]) {
+        for (const [mode, label] of [['directs', 'Directs'], ['communities', 'Servers']]) {
             modes.append(button(label, 'conversation-mode', () => {
                 state.listMode = mode;
                 renderSidebar();
@@ -739,7 +739,9 @@
             'aria-expanded': room.kind === 'community' ? (active ? 'true' : 'false') : null,
             onClick: () => void selectRoom(room.id)
         });
-        control.append(element('span', { className: 'room-glyph', text: glyph }), element('span', { className: 'room-name', text: room.name }));
+        const icon = element('span', { className: 'room-glyph', text: glyph });
+        if (room.kind === 'community') attachImage(icon, { kind: 'server', roomId: room.remoteId });
+        control.append(icon, element('span', { className: 'room-name', text: room.name }));
         if (room.accessMode === 'private' && room.kind !== 'direct') control.append(element('span', { className: 'room-lock', text: '◈', title: 'Private room', 'aria-hidden': 'true' }));
         if (room.kind === 'community' && roomAppInstallations(room).some((installation) => installation.status === 'active')) {
             control.append(element('span', { className: 'connected-app-marker', text: '↗', title: 'Connected App active', 'aria-hidden': 'true' }));
@@ -765,11 +767,11 @@
         if (activeRoomAppInstallations(room, channel).length) {
             control.append(element('span', { className: 'connected-app-marker', text: '↗', title: 'Connected App active', 'aria-hidden': 'true' }));
         }
-        control.prepend(attachImage(element('span', { className: 'channel-icon', text: '#' }), { kind: 'channel', roomId: room.remoteId, channelId: channel.id }));
+        control.prepend(element('span', { className: 'channel-icon', text: '#' }));
         row.append(control);
         if (unread) row.append(element('b', { className: 'room-unread channel-unread', text: unread > 99 ? '99+' : String(unread), 'aria-hidden': 'true' }));
-        if (!archived && roomCapabilities(room).can_manage_channels) {
-            row.append(button('⋯', 'bare-icon channel-manage-button', () => openChannelDialog(room, 'rename', channel), {
+        if (roomCapabilities(room).can_manage_channels) {
+            row.append(button('⋯', 'bare-icon channel-manage-button', () => openChannelDialog(room, archived ? 'restore' : 'rename', channel), {
                 ariaLabel: 'Manage channel ' + channel.name,
                 title: 'Manage channel'
             }));
@@ -878,22 +880,21 @@
 
     function openChannelDialog(room, mode = 'create', channel = null) {
         if (!room || room.kind === 'direct' || !roomCapabilities(room).can_manage_channels) return;
-        if (['rename', 'archive', 'delete'].includes(mode) && !channel) return;
+        if (['rename', 'archive', 'delete', 'restore'].includes(mode) && !channel) return;
         state.channelDialog = { roomId: room.id, channelId: channel?.id ?? null, mode };
         dom.channelDialogMode.value = mode;
         dom.channelDialogError.textContent = '';
-        dom.channelNameFields.hidden = mode === 'archive';
+        dom.channelNameFields.hidden = mode === 'archive' || mode === 'restore';
         dom.channelArchiveFields.hidden = !['archive', 'delete'].includes(mode);
         dom.channelArchiveFields.querySelector('p').textContent = mode === 'delete'
             ? 'Permanently delete this channel and its messages? This cannot be undone. Type the exact channel name to confirm. Account retention holds may prevent deletion.'
             : 'Archive this text channel? Its retained history stays readable, but posting, reactions, and edits will stop.';
-        byId('channel-delete-action').hidden = mode !== 'rename' || Boolean(channel?.isDefault);
+        byId('channel-delete-action').hidden = !['rename', 'restore'].includes(mode) || Boolean(channel?.isDefault);
         dom.channelArchiveAction.hidden = mode !== 'rename' || Boolean(channel?.isDefault);
         dom.channelNameInput.value = mode === 'create' || mode === 'delete' ? '' : (channel?.name ?? '');
         dom.channelNameFields.querySelector('label').textContent = mode === 'delete' ? 'Type ' + channel.name + ' to confirm' : 'Channel name';
         dom.channelForm.querySelector('.image-upload-controls')?.remove();
-        if (channel && mode === 'rename') dom.channelNameFields.after(imageControls({ kind: 'channel', roomId: room.remoteId, channelId: channel.id }, renderAll));
-        const copy = mode === 'delete' ? ['DELETE CHANNEL', 'Delete #' + channel.name, 'Permanently delete'] : mode === 'archive'
+        const copy = mode === 'restore' ? ['ARCHIVED CHANNEL', 'Manage #' + channel.name, 'Restore channel'] : mode === 'delete' ? ['DELETE CHANNEL', 'Delete #' + channel.name, 'Permanently delete'] : mode === 'archive'
             ? ['ARCHIVE CHANNEL', 'Archive #' + channel.name, 'Archive channel']
             : mode === 'rename'
                 ? ['CHANNEL SETTINGS', 'Manage #' + channel.name, 'Save channel']
@@ -904,7 +905,7 @@
         dom.submitChannelDialog.classList.toggle('danger', mode === 'archive' || mode === 'delete');
         dom.submitChannelDialog.classList.toggle('primary', mode !== 'archive' && mode !== 'delete');
         if (!dom.channelDialog.open) dom.channelDialog.showModal();
-        window.setTimeout(() => (mode === 'archive' ? dom.submitChannelDialog : dom.channelNameInput)?.focus(), 0);
+        window.setTimeout(() => (['archive', 'restore'].includes(mode) ? dom.submitChannelDialog : dom.channelNameInput)?.focus(), 0);
     }
 
     async function saveChannelDialog() {
@@ -931,6 +932,16 @@
                 return;
             }
             if (!channel) throw new Error('That channel is no longer available.');
+            if (target.mode === 'restore') {
+                const result = await state.cloud.request('restore_channel', { roomId: room.remoteId, channelId: channel.id });
+                const restored = replaceRoomChannel(room.id, result?.channel);
+                if (!result?.restored || !restored) throw new Error('Restoration was not confirmed.');
+                publishChannelLifecycle(room, 'restored', restored.id);
+                closeChannelDialog();
+                await selectChannel(room.id, restored.id);
+                setStatus('#' + restored.name + ' restored. Its history is preserved.');
+                return;
+            }
             if (target.mode === 'delete') {
                 if (channel.isDefault) throw new Error('The default channel cannot be deleted.');
                 if (name !== channel.name) throw new Error('Type the exact channel name to confirm deletion.');
@@ -985,12 +996,12 @@
         let room = null;
         if (state.route === 'friends') { title = 'Friends'; kicker = 'YOUR PEOPLE'; mark = '♧'; }
         else if (state.route === 'inbox') { title = 'Inbox'; kicker = 'WHAT NEEDS YOU'; mark = '⌁'; }
-        else if (state.route === 'discover') { title = 'Join'; kicker = 'COMMUNITIES'; mark = '◌'; }
+        else if (state.route === 'discover') { title = 'Join'; kicker = 'SERVERS'; mark = '◌'; }
         else if (state.route === 'room') {
             room = activeRoom();
             const channel = activeChannel(room);
             title = room?.kind === 'direct' ? (room?.name ?? 'Direct message') : (channel ? '# ' + channel.name : (room?.name ?? 'Room'));
-            kicker = room?.kind === 'direct' ? 'DIRECT MESSAGE' : (room?.accessMode === 'private' ? 'PRIVATE COMMUNITY' : 'PUBLIC COMMUNITY');
+            kicker = room?.kind === 'direct' ? 'DIRECT MESSAGE' : (room?.accessMode === 'private' ? 'PRIVATE SERVER' : 'PUBLIC SERVER');
             mark = room?.kind === 'direct' ? '@' : '#';
         }
         dom.headerTitle.textContent = title;
@@ -1032,7 +1043,7 @@
         );
         const hero = element('div', { className: 'home-hero' });
         const primary = element('article', { className: 'home-hero-card highlight' });
-        primary.append(element('span', { className: 'section-kicker', text: 'START HERE' }), element('h3', { text: 'Where would you like to go?' }), element('p', { text: 'Find your people, catch up on messages, or join a community.' }));
+        primary.append(element('span', { className: 'section-kicker', text: 'START HERE' }), element('h3', { text: 'Where would you like to go?' }), element('p', { text: 'Find your people, catch up on messages, or join a server.' }));
         const actions = element('div', { className: 'home-actions' });
         actions.classList.add('home-destinations');
         actions.append(
@@ -1145,9 +1156,9 @@
 
     function renderDiscoverView() {
         const page = element('section', { className: 'relay-page' });
-        page.append(element('h2', { text: 'Join Communities' }), element('p', { className: 'relay-page-lede', text: 'Find a public community, join a private community by name and password, or create your own.' }));
+        page.append(element('h2', { text: 'Join Servers' }), element('p', { className: 'relay-page-lede', text: 'Find a public server, join a private server by name and password, or create your own.' }));
         const actions = element('div', { className: 'home-actions join-actions' });
-        actions.append(button('Join private community', 'button secondary', () => openRoomDialog('join')), button('Create community', 'button primary', () => openRoomDialog('create')));
+        actions.append(button('Join private server', 'button secondary', () => openRoomDialog('join')), button('Create server', 'button primary', () => openRoomDialog('create')));
         page.append(actions);
         const toolbar = element('div', { className: 'relay-page-toolbar' });
         const query = element('input', { placeholder: 'Search public rooms', ariaLabel: 'Search public rooms' });
@@ -1279,8 +1290,8 @@
                 : channel
                     ? 'You’re at the beginning of #' + channel.name + '.'
                     : room.accessMode === 'private'
-                        ? 'This private community is ready for the people you invited.'
-                        : 'Start the conversation. Public communities are listed in Join.';
+                        ? 'This private server is ready for the people you invited.'
+                        : 'Start the conversation. Public servers are listed in Join.';
             const welcomeTitle = room.kind === 'direct' ? 'Welcome to ' + room.name : (channel ? '#' + channel.name : 'Welcome to ' + room.name);
             welcome.append(element('h2', { text: welcomeTitle }), element('p', { text: welcomeCopy }));
             scroll.append(welcome);
@@ -1339,7 +1350,7 @@
             const sameAuthor = previous && message.authorUniqueId && previous.authorUniqueId === message.authorUniqueId
                 && previous.messageKind === message.messageKind;
             const gap = previous ? new Date(message.createdAt) - new Date(previous.createdAt) : Infinity;
-            if (sameAuthor && gap >= 0 && gap <= 5 * 60 * 1000) groups.at(-1).push(message);
+            if (sameAuthor && gap >= 0 && gap <= 60 * 1000) groups.at(-1).push(message);
             else groups.push([message]);
         }
         return groups;
@@ -1356,9 +1367,9 @@
         const refresh = () => {
         actions.replaceChildren(button('React', 'message-action-button', () => run(openReactionPicker)));
         actions.append(button('Reply', 'message-action-button', () => run(startReply)));
-        actions.append(button('Copy text', 'message-action-button', () => run((target) => void copyMessageText(target))));
+        actions.append(button(messages.length > 1 ? 'Copy whole comment' : 'Copy text', 'message-action-button', () => run(() => void copyMessageText({ body: messages.map((item) => item.body).join('\n') }))));
         if (isOwnMessage(message)) {
-            actions.append(button('Edit', 'message-action-button', () => run(openEditMessage)));
+            actions.append(button(messages.length > 1 ? 'Edit whole comment' : 'Edit', 'message-action-button', () => run(() => openEditMessage(messages[0], messages))));
         }
         if (canRemoveMessage(message)) {
             actions.append(button('Remove', 'message-action-button danger', () => run((target) => void deleteMessage(target))));
@@ -1713,13 +1724,22 @@
         }
     }
 
-    function openEditMessage(message) {
+    function openEditMessage(message, messages = [message]) {
         const room = activeRoom();
         const channel = activeChannel(room);
         if (!room || channel?.archived || !isOwnMessage(message)
             || message.roomId !== room.id || message.channelId !== (channel?.id ?? null)) return;
         state.editingMessage = { roomId: message.roomId, channelId: message.channelId ?? null, messageId: message.id };
+        state.editingMessage.messages = messages.map((item) => ({ ...item }));
+        dom.editMessageDialog.querySelectorAll('.group-edit-field').forEach((field) => field.remove());
         dom.editMessageBody.value = message.body;
+        let previous = dom.editMessageBody;
+        for (const [index, item] of messages.slice(1).entries()) {
+            const field = element('textarea', { className: 'group-edit-field', ariaLabel: 'Comment part ' + (index + 2), rows: 3, maxLength: 2000 });
+            field.value = item.body;
+            previous.after(field);
+            previous = field;
+        }
         dom.editMessageError.textContent = '';
         if (!dom.editMessageDialog.open) dom.editMessageDialog.showModal();
         window.setTimeout(() => {
@@ -1735,6 +1755,7 @@
     }
 
     async function saveMessageEdit() {
+        if (dom.saveEditMessage.disabled) return;
         const target = state.editingMessage;
         const room = activeRoom();
         const channel = activeChannel(room);
@@ -1753,29 +1774,41 @@
             dom.editMessageError.textContent = 'That message can no longer be edited.';
             return;
         }
-        const body = normalizeText(dom.editMessageBody.value);
-        if (!body) {
+        const fields = [dom.editMessageBody, ...dom.editMessageDialog.querySelectorAll('.group-edit-field')];
+        const bodies = fields.map((field) => normalizeText(field.value));
+        const originals = target.messages ?? [current];
+        if (bodies.some((body) => !body)) {
             dom.editMessageError.textContent = 'A message cannot be empty.';
             return;
         }
-        if (body.length > 2000) {
+        if (bodies.some((body) => body.length > 2000)) {
             dom.editMessageError.textContent = 'Messages can be at most 2,000 characters.';
             return;
         }
-        if (body === current.body) {
+        if (bodies.every((body, index) => body === originals[index].body)) {
             closeEditMessage();
             return;
         }
         const viewport = captureRoomViewport(room.id, channelId);
         dom.saveEditMessage.disabled = true;
         try {
-            const result = await state.cloud.editMessage({ roomId: room.remoteId, channelId, messageId: current.id, body });
-            if (result?.message) mergeMessages(room.id, [result.message], false, channelId);
+            // Keep each message ID so replies and reactions retain their targets.
+            // Successful parts remain saved if a later request fails; retry skips them.
+            for (const [index, original] of originals.entries()) {
+                if (state.editingMessage !== target) return;
+                const body = bodies[index];
+                if (body === original.body) continue;
+                const result = await state.cloud.editMessage({ roomId: room.remoteId, channelId, messageId: original.id, body });
+                if (!result?.message) throw new Error('The edit was not confirmed.');
+                mergeMessages(room.id, [result.message], false, channelId);
+                original.body = body;
+            }
+            if (state.editingMessage !== target) return;
             closeEditMessage();
             renderView({ room: { viewport, scrollBehavior: 'preserve' } });
             setStatus('Message edited.');
         } catch (error) {
-            dom.editMessageError.textContent = errorMessage(error);
+            if (state.editingMessage === target) dom.editMessageError.textContent = 'Could not finish saving. Any completed parts are saved; retry to save the remaining parts. ' + errorMessage(error);
         } finally {
             dom.saveEditMessage.disabled = false;
         }
@@ -2491,7 +2524,7 @@
     }
 
     function connectedAppScopeCopy(installation) {
-        if (installation.access_mode === 'community') return 'Entire community';
+        if (installation.access_mode === 'community') return 'Entire server';
         const count = Math.max(0, Number(installation.channel_count) || 0);
         return count === 1 ? '1 selected channel' : count + ' selected channels';
     }
@@ -2537,8 +2570,8 @@
             dom.connectedAppList.append(element('p', {
                 className: 'field-help',
                 text: canManage
-                    ? 'No Connected Apps are installed in this community.'
-                    : 'No Connected Apps are active in this community.'
+                    ? 'No Connected Apps are installed in this server.'
+                    : 'No Connected Apps are active in this server.'
             }));
             return;
         }
@@ -2749,17 +2782,17 @@
         const room = activeRoom();
         dom.guideContent.replaceChildren();
         if (state.route === 'room' && room) {
-            dom.guideContent.append(guideCard('Community controls', 'Open People to view community members. Every member can inspect settings; hosts and moderators control changes, channels, and safety actions.'));
+            dom.guideContent.append(guideCard('Server controls', 'Open People to view server members. Every member can inspect settings; hosts and moderators control changes, channels, and safety actions.'));
             dom.guideContent.append(guideCard('Private channel snapshot', roomGuideSummary(room)));
             dom.guideContent.append(guideCard('How this works', 'This no-cost Relay Guide snapshot is computed in your browser from the selected channel messages you can already see. It does not send the transcript to a third-party AI service.'));
         } else if (state.route === 'friends') {
             dom.guideContent.append(guideCard('Connect safely', 'Add a friend with their short Unique ID. They decide whether to accept, and either person can remove the connection at any time.'));
         } else if (state.route === 'discover') {
-            dom.guideContent.append(guideCard('Join Communities', 'Search public communities on Join. For a private community, choose Join private community and enter its exact name and password. Create community is on the same page.'));
+            dom.guideContent.append(guideCard('Join Servers', 'Search public servers on Join. For a private server, choose Join private server and enter its exact name and password. Create server is on the same page.'));
         } else {
             dom.guideContent.append(
-                guideCard('Start a conversation', 'Use Friends for direct messages and Join to find or create communities. On a phone, Home opens your navigation and conversation lists.'),
-                guideCard('Need a shortcut?', 'Choose Search below Home, or press Ctrl K, to jump between communities, channels, direct messages, friends, and pages.')
+                guideCard('Start a conversation', 'Use Friends for direct messages and Join to find or create servers. On a phone, Home opens your navigation and conversation lists.'),
+                guideCard('Need a shortcut?', 'Choose Search below Home, or press Ctrl K, to jump between servers, channels, direct messages, friends, and pages.')
             );
         }
         if (!dom.guideDialog.open) dom.guideDialog.showModal();
@@ -2840,8 +2873,8 @@
             element('ul', {}, [
                 element('li', { text: 'Your access ends immediately and your messages disappear from Relay.' }),
                 element('li', { text: 'The retained account data is permanently erased after 30 days.' }),
-                element('li', { text: 'A community with only you as host closes automatically.' }),
-                element('li', { text: 'Communities with other members must be transferred or closed first.' })
+                element('li', { text: 'A server with only you as host closes automatically.' }),
+                element('li', { text: 'Servers with other members must be transferred or closed first.' })
             ])
         );
         const error = element('p', { id: 'delete-account-error', className: 'form-error', role: 'alert' });
@@ -2876,7 +2909,7 @@
         blockers.replaceChildren();
         const rooms = Array.isArray(items) ? items : [];
         for (const room of rooms) {
-            const name = normalizeText(room?.name) || 'Unnamed community';
+            const name = normalizeText(room?.name) || 'Unnamed server';
             const count = Math.max(0, Number(room?.member_count) || 0);
             blockers.append(element('li', {
                 text: name + ' — ' + count + ' other member' + (count === 1 ? '' : 's')
@@ -2896,7 +2929,7 @@
             const result = await state.cloud.beginAccountDeletion();
             if (result?.started !== true) {
                 if (result?.reason === 'hosted_communities') {
-                    error.textContent = 'Transfer host or close these communities before deleting your account.';
+                    error.textContent = 'Transfer host or close these servers before deleting your account.';
                     renderAccountDeletionBlockers(result.blocking_rooms);
                     return;
                 }
@@ -3042,6 +3075,8 @@
         if (!room) return;
         const isCommunityRoom = room.kind !== 'direct';
         const canEdit = isCommunityRoom && Boolean(roomCapabilities(room).can_edit_room);
+        dom.settingsForm.querySelector('.image-upload-controls')?.remove();
+        if (canEdit) dom.settingsRoomName.after(imageControls({ kind: 'server', roomId: room.remoteId }, renderAll));
         dom.settingsRoomName.value = room.name;
         dom.settingsRoomAccess.value = room.accessMode;
         dom.settingsRoomPassword.value = '';
@@ -3532,7 +3567,7 @@
             { kind: 'page', mark: '✦', title: 'Home', subtitle: 'Relay overview', action: () => void selectRoute('home') },
             { kind: 'page', mark: '♧', title: 'Friends', subtitle: 'Friend requests and connections', action: () => void selectRoute('friends') },
             { kind: 'page', mark: '⌁', title: 'Inbox', subtitle: 'Requests and activity', action: () => void selectRoute('inbox') },
-            { kind: 'page', mark: '◌', title: 'Join', subtitle: 'Find, join, or create communities', action: () => void selectRoute('discover') },
+            { kind: 'page', mark: '◌', title: 'Join', subtitle: 'Find, join, or create servers', action: () => void selectRoute('discover') },
             ...state.rooms.map((room) => ({ kind: 'room', mark: room.kind === 'direct' ? '@' : '◌', title: room.name, subtitle: room.kind === 'direct' ? 'Direct conversation' : (room.accessMode === 'private' ? 'Private room' : 'Public room'), action: () => void selectRoom(room.id) })),
             ...state.rooms
                 .filter((room) => room.kind === 'community')

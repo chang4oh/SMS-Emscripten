@@ -13,6 +13,7 @@ test('different identities and AI identities do not merge by display name', () =
     assert.equal(group([message(null), message(null)]).length, 2);
 });
 test('time gaps and interleaved authors start new groups', () => {
+    assert.equal(group([message('a'), message('a', 61 / 60)]).length, 2);
     assert.equal(group([message('a'), message('a', 6)]).length, 2);
     assert.equal(group([message('a'), message('b', 1), message('a', 2)]).length, 3);
 });

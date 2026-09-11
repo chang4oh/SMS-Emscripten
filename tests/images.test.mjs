@@ -39,16 +39,16 @@ test('profile writes always use authenticated identity, ignoring supplied target
     const { target } = targetFixture();
     assert.equal(await target({ id: 'self' }, { kind: 'profile', uniqueId: 'other' }, true), 'profiles/self/avatar.webp');
 });
-test('channel writes require manager authorization', async () => {
+test('server writes require manager authorization', async () => {
     const denied = targetFixture(false);
-    await assert.rejects(denied.target({ id: 'self' }, { kind: 'channel', roomId: 'room', channelId: 'channel' }, true), { status: 403 });
+    await assert.rejects(denied.target({ id: 'self' }, { kind: 'server', roomId: 'room', channelId: 'channel' }, true), { status: 403 });
     const allowed = targetFixture();
-    assert.equal(await allowed.target({ id: 'self' }, { kind: 'channel', roomId: 'room', channelId: 'channel' }, true), 'channels/room/channel.webp');
+    assert.equal(await allowed.target({ id: 'self' }, { kind: 'server', roomId: 'room', channelId: 'channel' }, true), 'servers/room/icon.webp');
     assert.deepEqual(allowed.calls, ['manager', 'ban', 'community']);
 });
-test('channel reads require membership and ban checks', async () => {
+test('server reads require membership and ban checks', async () => {
     const { calls, target } = targetFixture();
-    await target({ id: 'self' }, { kind: 'channel', roomId: 'room', channelId: 'channel' }, false);
+    await target({ id: 'self' }, { kind: 'server', roomId: 'room', channelId: 'channel' }, false);
     assert.deepEqual(calls, ['member', 'ban', 'community']);
 });
 test('unknown image target kinds fail closed', async () => {

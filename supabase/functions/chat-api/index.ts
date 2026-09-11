@@ -1178,6 +1178,24 @@ async function archiveChannel(user: User, payload: Payload) {
   return { archived: true, channel: { ...publicChannel(channel, room), archived: true } };
 }
 
+async function restoreChannel(user: User, payload: Payload) {
+  const roomId = requiredUuid(payload.roomId, 'Room');
+  const channelId = requiredUuid(payload.channelId, 'Channel');
+  await requireManager(roomId, user);
+  await ensureNotBanned(roomId, user.id);
+  const room = await availableRoomById(roomId);
+  requireCommunityRoom(room);
+  const channel = await channelForRoom(room, channelId, true);
+  const { data, error } = await admin.rpc('restore_room_channel', {
+    p_room_id: roomId, p_channel_id: channelId, p_actor_id: user.id,
+  });
+  if (error) throw new RequestError(409, error.code === '23505'
+    ? 'An active channel already uses that name. Rename it before restoring this channel.'
+    : 'Could not restore that channel. Refresh and try again.');
+  if (!data) throw new RequestError(404, 'Channel unavailable.');
+  return { restored: true, channel: { ...publicChannel(channel, room), archived: false } };
+}
+
 async function deleteChannel(user: User, payload: Payload) {
   const roomId = requiredUuid(payload.roomId, 'Room');
   const channelId = requiredUuid(payload.channelId, 'Channel');
@@ -2654,15 +2672,14 @@ async function imageTarget(user: User, payload: Payload, writing: boolean) {
     if (!profile) throw new RequestError(404, 'Profile unavailable.');
     return 'profiles/' + profile.user_id + '/avatar.webp';
   }
-  if (payload.kind !== 'channel') throw new RequestError(400, 'Choose a profile or channel image.');
+  if (payload.kind !== 'server') throw new RequestError(400, 'Choose a profile or server image.');
   const roomId = requiredUuid(payload.roomId, 'Room');
   if (writing) await requireManager(roomId, user);
   else await activeMembership(roomId, user.id);
   await ensureNotBanned(roomId, user.id);
   const room = await availableRoomById(roomId);
   requireCommunityRoom(room);
-  const channel = await channelForRoom(room, requiredUuid(payload.channelId, 'Channel'), !writing);
-  return 'channels/' + roomId + '/' + channel.id + '.webp';
+  return 'servers/' + roomId + '/icon.webp';
 }
 
 function decodedImage(value: unknown) {
@@ -2758,6 +2775,8 @@ Deno.serve(async (request) => {
         return json(request, await createChannel(user, payload), 201);
       case 'update_channel':
         return json(request, await updateChannel(user, payload));
+      case 'restore_channel':
+        return json(request, await restoreChannel(user, payload));
       case 'archive_channel':
         return json(request, await archiveChannel(user, payload));
       case 'list_messages':
