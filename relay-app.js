@@ -67,6 +67,8 @@
         roomLoadToken: 0,
         commandItems: [],
         commandIndex: 0,
+        friendsView: { filter: 'accepted', query: '' },
+        inboxView: { filter: 'all', query: '', limit: 20 },
         heartbeatTimer: null,
         aiUsersByRoom: new Map(),
         bansByRoom: new Map(),
@@ -236,6 +238,8 @@
         state.inboxByChannel.clear();
         state.inboxLoadToken += 1;
         state.publicRooms = [];
+        state.friendsView = { filter: 'accepted', query: '' };
+        state.inboxView = { filter: 'all', query: '', limit: 20 };
         state.serviceStatus = null;
         state.siteRole = null;
         state.isSiteAdmin = false;
@@ -1075,6 +1079,25 @@
         return element('div', { className: 'stat-line' }, [element('span', { text: label }), element('strong', { text: String(value) })]);
     }
 
+    function filterFriends(friends, filter, query) {
+        const needle = String(query ?? '').trim().toLocaleLowerCase();
+        return friends.filter((friend) => friend.status === filter)
+            .filter((friend) => !needle || [friend.display_name, friend.unique_id].some((value) => String(value ?? '').toLocaleLowerCase().includes(needle)))
+            .slice().sort((left, right) => String(left.display_name ?? '').localeCompare(String(right.display_name ?? '')));
+    }
+
+    function filterInboxEntries(entries, filter, query) {
+        const needle = String(query ?? '').trim().toLocaleLowerCase();
+        return entries.filter((entry) => entry.lastMessageAt || Number(entry.unreadCount) > 0)
+            .filter((entry) => filter !== 'unread' || Number(entry.unreadCount) > 0)
+            .filter((entry) => !needle || [entry.room.name, entry.room.kind === 'direct' ? '' : entry.channel.name].some((value) => String(value ?? '').toLocaleLowerCase().includes(needle)))
+            .slice().sort((left, right) => {
+                const timestamp = (value) => Number.isFinite(Date.parse(value)) ? Date.parse(value) : 0;
+                return timestamp(right.lastMessageAt) - timestamp(left.lastMessageAt)
+                    || String(left.channel.id).localeCompare(String(right.channel.id));
+            });
+    }
+
     function renderFriendsView() {
         const page = element('section', { className: 'relay-page' });
         page.append(element('h2', { text: 'Friends' }), element('p', { className: 'relay-page-lede', text: 'Add someone by their unique display name or Unique ID. Each person chooses whether to accept a request.' }));
@@ -1090,12 +1113,28 @@
         input.addEventListener('keydown', (event) => {
             if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); void submit(); }
         });
-        toolbar.append(input, add);
+        toolbar.append(input, add, button('Start chat', 'button secondary', openDirectDialog));
         page.append(toolbar);
+        const filters = element('div', { className: 'page-list-filters', role: 'group', ariaLabel: 'Friend list filter' });
+        for (const [filter, label] of [['accepted', 'All friends'], ['pending', 'Pending']]) {
+            const count = state.friends.filter((friend) => friend.status === filter).length;
+            filters.append(button(label + ' (' + count + ')', 'conversation-mode', () => {
+                state.friendsView.filter = filter;
+                for (const control of filters.querySelectorAll('button')) control.setAttribute('aria-pressed', String(control.dataset.filter === filter));
+                updateList();
+            }, { 'aria-pressed': String(state.friendsView.filter === filter), 'data-filter': filter }));
+        }
+        const search = element('input', { type: 'search', placeholder: 'Search this list', ariaLabel: 'Search friends and requests', value: state.friendsView.query });
         const list = element('div', { className: 'content-list' });
-        if (!state.friends.length) list.append(emptyState('♧', 'No friends or requests yet', 'Enter a person’s current display name or Unique ID to send a friend request.'));
-        for (const friend of state.friends) list.append(friendRow(friend));
-        page.append(list);
+        const updateList = () => {
+            const friends = filterFriends(state.friends, state.friendsView.filter, state.friendsView.query);
+            list.replaceChildren();
+            if (!friends.length) list.append(emptyState('♧', state.friendsView.query ? 'No matches' : state.friendsView.filter === 'pending' ? 'No pending requests' : 'No friends yet', 'Search by display name or Unique ID. Use Add friend to send a new request.'));
+            for (const friend of friends) list.append(friendRow(friend));
+        };
+        search.addEventListener('input', () => { state.friendsView.query = search.value; updateList(); });
+        updateList();
+        page.append(filters, search, list);
         dom.view.append(page);
     }
 
@@ -1109,7 +1148,7 @@
         if (friend.status === 'pending' && friend.direction === 'incoming') actions.append(button('Accept', 'small-button primary', () => void acceptFriend(friend.unique_id)));
         if (friend.status === 'accepted') actions.append(button('Start chat', 'small-button', () => void startDirect(friend)));
         if (friend.unique_id) actions.append(button('Profile', 'small-button', () => void openPublicProfile(friend.unique_id)));
-        actions.append(button(friend.status === 'pending' ? 'Cancel' : 'Remove', 'small-button danger', () => void removeFriend(friend.unique_id)));
+        actions.append(button(friend.status === 'pending' ? (friend.direction === 'incoming' ? 'Decline' : 'Cancel request') : 'Remove', 'small-button danger', () => void removeFriend(friend.unique_id)));
         row.append(copy, actions);
         return row;
     }
@@ -1121,36 +1160,59 @@
         const requests = state.friends.filter((friend) => friend.status === 'pending' && friend.direction === 'incoming');
         if (requests.length) list.append(element('p', { className: 'section-kicker', text: 'FRIEND REQUESTS' }));
         for (const friend of requests) list.append(friendRow(friend));
-        const recentConversations = state.rooms
-            .flatMap((room) => roomChannels(room).map((channel) => ({ room, channel, ...inboxEntryFor(room, channel) })))
-            .filter((entry) => entry.lastMessageAt || Math.max(0, Number(entry.unreadCount) || 0) > 0)
-            .sort((left, right) => roomActivityTime({ lastMessageAt: right.lastMessageAt }) - roomActivityTime({ lastMessageAt: left.lastMessageAt }))
-            .slice(0, 12);
-        if (recentConversations.length) {
-            list.append(element('p', { className: 'section-kicker inbox-section-kicker', text: 'CHANNEL ACTIVITY' }));
-            for (const entry of recentConversations) {
-                const { room, channel } = entry;
-                const unread = Math.max(0, Number(entry.unreadCount) || 0);
-                const activityAt = entry.lastMessageAt;
-                const row = element('article', { className: 'content-row' });
-                row.append(element('span', { className: 'content-row-avatar', text: room.kind === 'direct' ? '@' : '#' }));
-                const copy = element('div', { className: 'content-row-copy' });
-                const conversationName = room.kind === 'direct'
-                    ? room.name
-                    : room.name + ' · #' + (channel.name ?? 'general');
-                const conversationType = room.kind === 'direct'
-                    ? 'Direct conversation'
-                    : ((channel.archived ? 'Archived ' : '') + 'text channel');
-                copy.append(
-                    element('strong', { text: conversationName }),
-                    element('small', { text: (unread ? unread + ' unread · ' : '') + conversationType + ' · active ' + formatDate(activityAt, { dateStyle: 'medium', timeStyle: 'short' }) })
-                );
-                row.append(copy, button('Open', 'small-button' + (unread ? ' primary' : ''), () => void selectChannel(room.id, channel.id)));
-                list.append(row);
-            }
+        const entries = state.rooms
+            .flatMap((room) => roomChannels(room).map((channel) => ({ room, channel, ...inboxEntryFor(room, channel) })));
+        const filters = element('div', { className: 'page-list-filters', role: 'group', ariaLabel: 'Inbox filter' });
+        const search = element('input', { type: 'search', placeholder: 'Search servers, channels, or directs', ariaLabel: 'Search inbox', value: state.inboxView.query });
+        const activity = element('div', { className: 'content-list' });
+        const count = element('p', { className: 'field-help', role: 'status' });
+        const more = button('Show more', 'button secondary inbox-show-more', () => { state.inboxView.limit += 20; updateActivity(); });
+        for (const [filter, label] of [['all', 'All activity'], ['unread', 'Unread']]) {
+            filters.append(button(label, 'conversation-mode', () => {
+                state.inboxView.filter = filter;
+                state.inboxView.limit = 20;
+                for (const control of filters.querySelectorAll('button')) control.setAttribute('aria-pressed', String(control.dataset.filter === filter));
+                updateActivity();
+            }, { 'aria-pressed': String(state.inboxView.filter === filter), 'data-filter': filter }));
         }
-        if (!requests.length && !recentConversations.length) list.append(emptyState('⌁', 'Your inbox is clear', 'Friend requests and active conversations will appear here.'));
-        page.append(list);
+        search.addEventListener('input', () => {
+            state.inboxView.query = search.value;
+            state.inboxView.limit = 20;
+            updateActivity();
+        });
+        const updateActivity = () => {
+            activity.replaceChildren();
+            const matching = filterInboxEntries(entries, state.inboxView.filter, state.inboxView.query);
+            const recentConversations = matching.slice(0, state.inboxView.limit);
+            count.textContent = matching.length ? 'Showing ' + recentConversations.length + ' of ' + matching.length + ' conversations' : '';
+            more.hidden = recentConversations.length >= matching.length;
+            if (recentConversations.length) {
+                activity.append(element('p', { className: 'section-kicker inbox-section-kicker', text: 'CHANNEL ACTIVITY' }));
+                for (const entry of recentConversations) {
+                    const { room, channel } = entry;
+                    const unread = Math.max(0, Number(entry.unreadCount) || 0);
+                    const activityAt = entry.lastMessageAt;
+                    const row = element('article', { className: 'content-row' });
+                    row.append(element('span', { className: 'content-row-avatar', text: room.kind === 'direct' ? '@' : '#' }));
+                    const copy = element('div', { className: 'content-row-copy' });
+                    const conversationName = room.kind === 'direct'
+                        ? room.name
+                        : room.name + ' · #' + (channel.name ?? 'general');
+                    const conversationType = room.kind === 'direct'
+                        ? 'Direct conversation'
+                        : ((channel.archived ? 'Archived ' : '') + 'text channel');
+                    copy.append(
+                        element('strong', { text: conversationName }),
+                        element('small', { text: (unread ? unread + ' unread · ' : '') + conversationType + ' · active ' + formatDate(activityAt, { dateStyle: 'medium', timeStyle: 'short' }) })
+                    );
+                    row.append(copy, button('Open', 'small-button' + (unread ? ' primary' : ''), () => void selectChannel(room.id, channel.id)));
+                    activity.append(row);
+                }
+            }
+            if (!recentConversations.length) activity.append(emptyState('⌁', state.inboxView.query ? 'No matching conversations' : state.inboxView.filter === 'unread' ? 'You’re all caught up' : 'No conversation activity yet', 'Friend requests stay above. Try another filter or start a conversation from Friends.'));
+        };
+        updateActivity();
+        page.append(list, filters, search, count, activity, more);
         dom.view.append(page);
     }
 
