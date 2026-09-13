@@ -63,7 +63,7 @@ function uiFixture() {
         inboxEntryFor: room => ({ unreadCount: Number(room.id) % 2, lastMessageAt: new Date(Number(room.id) * 60000).toISOString() }),
         filterInboxEntries: inbox, friendRow: () => element('article'),
         formatDate: String, selectChannel: () => {}, emptyState: (_, title) => element('p', { text: title }) };
-    const render = runInNewContext(extract('renderInboxView') + '; renderInboxView', context);
+    const render = runInNewContext(extract('initials') + '\n' + extract('renderInboxView') + '; renderInboxView', context);
     render();
     return { nodes, state: context.state };
 }
