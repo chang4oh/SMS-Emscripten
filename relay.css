@@ -666,3 +666,21 @@ kbd { border: 1px solid rgba(211, 220, 255, .17); border-radius: 4px; padding: 1
     .message-menu-panel { position: fixed; top: auto; bottom: calc(84px + env(safe-area-inset-bottom)); left: 16px; right: 16px; width: auto; max-width: none; max-height: 50dvh; overflow: auto; }
     .message-menu > summary { min-height: 36px; width: 36px; opacity: 1; }
 }
+/* Targeted control cleanup; preserve the established layout and theme. */
+.conversation-row { display: flex; align-items: center; min-width: 0; gap: 2px; }
+.conversation-row > .relay-room-item { flex: 1; min-width: 0; }
+.conversation-actions { display: flex; flex: 0 0 auto; gap: 1px; }
+.conversation-actions .header-icon { width: 30px; height: 36px; background: transparent; }
+.conversation-actions .header-icon:hover,
+.conversation-actions .header-icon[aria-expanded="true"] { background: var(--relay-panel-hover); }
+input[type="search"]:focus, .relay-command input:focus {
+    border-color: var(--relay-line-strong); outline: none; box-shadow: none;
+}
+input[type="search"]:focus-visible, .relay-command input:focus-visible {
+    outline: 1px solid var(--relay-muted); outline-offset: 1px;
+}
+.relay-command input:focus { background: transparent; }
+.sidebar-page-button, .conversation-mode, .relay-room-item, .relay-channel-item {
+    font-family: inherit; font-size: .83rem; font-weight: 650;
+}
+.button, .small-button, .auth-provider-button { font-family: inherit; font-size: .83rem; font-weight: 650; }
