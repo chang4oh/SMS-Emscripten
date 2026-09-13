@@ -94,6 +94,7 @@ async function publishTyping(
   row: Record<string, unknown>,
   typing: boolean,
   actorType: 'external' | 'member',
+  chatDraft = '',
 ) {
   const roomId = typeof row.room_id === 'string' ? row.room_id : '';
   const channelId = typeof row.channel_id === 'string' ? row.channel_id : '';
@@ -119,8 +120,9 @@ async function publishTyping(
     if (!UUID_PATTERN.test(actorId) || !displayName) return false;
     // All identity fields come from claim_member_typing, never the request.
     eventPayload = {
-      v: 2,
+      v: 3,
       actor_type: 'member',
+      preview: typing ? chatDraft : '',
       actor_id: actorId,
       sender_unique_id: uniqueId,
       display_name: displayName,
@@ -129,9 +131,8 @@ async function publishTyping(
     };
   }
   // REST Broadcast forwards the event to the already-authorized private
-  // WebSocket subscribers. Unsent text is deliberately absent: ordinary Relay
-  // members receive only a typing indicator, while explicitly scoped
-  // Connected Apps receive a separate short-lived draft event. The actor
+  // WebSocket subscribers. Chat drafts require the sender's explicit opt-in;
+  // Connected Apps receive their separately scoped short-lived event. The actor
   // identity and room/channel scope are derived from a server-side claim.
   const topic = 'relay:room:' + roomId + ':typing';
   const response = await fetch(
@@ -285,6 +286,7 @@ Deno.serve(async (request) => {
       row,
       payload.typing,
       'member',
+      payload.shareInChat === true && payload.typing ? textPreview(payload.preview) : '',
     );
     if (!emitted) {
       return json(request, { error: 'Relay could not deliver live typing right now.' }, 502);

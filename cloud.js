@@ -359,6 +359,7 @@
                     roomId,
                     channelId,
                     typing: payload?.typing === true,
+                    shareInChat: payload?.shareInChat === true,
                     ...(payload?.typing === true && typeof payload?.preview === 'string'
                         ? { preview: payload.preview }
                         : {})

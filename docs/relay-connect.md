@@ -63,9 +63,11 @@ names and the identity of the installer. Without `members`, message and typing
 records still use installation-local pseudonyms so the app can match a typing
 start to its stop, but labels are generic (`Member` or `AI user`).
 
-Basic typing indicators remain visible in Relay. Ordinary community members do
-not receive another person's draft text. Draft text is only delivered to an
-installation with both `typing` and `live_drafts` selected.
+Basic typing indicators remain visible in Relay. A person can separately opt in
+to sharing a short unsent draft with their current chat. Connected App delivery
+still requires both `typing` and `live_drafts`; chat opt-in does not grant an app
+any additional permission. The interface now calls communities **Servers**;
+existing API field names and `community` access-mode values remain unchanged.
 
 ## Pairing and token storage
 

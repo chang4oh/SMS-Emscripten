@@ -17,6 +17,7 @@ const PROFILE_FIELDS = [
   'registered_at',
   'last_seen_at',
   'deletion_requested_at',
+  'allow_nonfriend_dms',
 ].join(', ');
 
 const ROOM_FIELDS = [
@@ -352,6 +353,7 @@ function publicProfile(profile: Row, includePrivateOptions = false) {
     result.show_aliases = profile.show_aliases;
     result.message_color_key = profile.message_color_key;
     result.registered_at = profile.registered_at;
+    result.allow_nonfriend_dms = profile.allow_nonfriend_dms === true;
   }
 
   return result;
@@ -1084,7 +1086,7 @@ async function joinRoom(user: User, payload: Payload) {
 }
 
 async function createDirectConversation(user: User, payload: Payload) {
-  const target = await profileForUniqueId(requiredUniqueId(payload.uniqueId));
+  const target = await profileForFriendIdentifier(payload.identifier ?? payload.uniqueId);
   if (!target || target.user_id === user.id) {
     throw new RequestError(400, 'Choose another registered Relay account.');
   }
@@ -1092,11 +1094,20 @@ async function createDirectConversation(user: User, payload: Payload) {
   if (targetUserError || !targetUser.user || !isRegisteredUser(targetUser.user)) {
     throw new RequestError(400, 'Choose another registered Relay account.');
   }
+  const pair = friendshipPair(user.id, target.user_id);
+  const { data: prior, error: priorError } = await admin.from('direct_conversations').select('room_id').eq('user_low', pair.user_low).eq('user_high', pair.user_high).maybeSingle();
+  if (priorError) throw new RequestError(503, 'Could not check conversation safety.');
+  if (!prior) {
+    const { data: friendship, error: friendError } = await admin.from('friendships').select('status').eq('user_low', pair.user_low).eq('user_high', pair.user_high).maybeSingle();
+    if (friendError) throw new RequestError(503, 'Could not check messaging permissions.');
+    if (!target.allow_nonfriend_dms && friendship?.status !== 'accepted') throw new RequestError(403, 'This person accepts messages from friends only.');
+    await checkSpam(user, 'new_dm');
+  }
   const { data: roomId, error } = await admin.rpc('create_direct_conversation', {
     p_user_id: user.id,
     p_peer_id: target.user_id,
   });
-  if (error || !roomId) throw new RequestError(400, 'Become friends before starting a direct conversation.');
+  if (error || !roomId) throw new RequestError(403, 'This conversation is unavailable. The recipient must allow non-friend messages or accept your friend request.');
   const room = await availableRoomById(roomId);
   const membership = await activeMembership(roomId, user.id);
   return { room: await publicRoomWithChannels(room, membership, user, target) };
@@ -1419,6 +1430,7 @@ async function sendMessage(user: User, payload: Payload) {
   }
 
   const thirtySecondsAgo = new Date(Date.now() - 30_000).toISOString();
+  await checkSpam(user, 'message', roomId, channel.id, body);
   const { count, error: rateError } = await admin
     .from('messages')
     .select('id', { count: 'exact', head: true })
@@ -1474,6 +1486,7 @@ async function editMessage(user: User, payload: Payload) {
   }
 
   const editedAt = new Date().toISOString();
+  if (body !== message.body) await checkSpam(user, 'edit', roomId, channel.id, body);
   const { data: edited, error } = await admin
     .from('messages')
     .update({ body, edited_at: editedAt })
@@ -1887,6 +1900,7 @@ async function processPendingAiReplyJobs(roomId: string, channelId: string | nul
 
 async function updateProfile(user: User, payload: Payload) {
   const changes: Row = {};
+  if (payload.allowNonfriendDms !== undefined) changes.allow_nonfriend_dms = requiredBoolean(payload.allowNonfriendDms, 'Non-friend messages');
   if (payload.displayName !== undefined) changes.display_name = normalizedText(payload.displayName, 'Display name', 40);
   if (payload.messageColorKey !== undefined) {
     if (typeof payload.messageColorKey !== 'string' || !COLOR_KEYS.has(payload.messageColorKey)) {
@@ -1895,6 +1909,7 @@ async function updateProfile(user: User, payload: Payload) {
     changes.message_color_key = payload.messageColorKey;
   }
   if (!Object.keys(changes).length) return { profile: publicProfile(await profileFor(user.id), true) };
+  if (changes.display_name && changes.display_name !== (await profileFor(user.id)).display_name) await checkSpam(user, 'profile_change');
   const { data, error } = await admin
     .from('profiles')
     .update(changes)
@@ -2362,6 +2377,48 @@ async function removeAiUser(user: User, payload: Payload) {
   return { removed: true };
 }
 
+async function requirePlatformAccess(user: User) {
+  const { data, error } = await admin.rpc('platform_access_status', { p_user_id: user.id });
+  if (error || !data) throw new RequestError(503, 'Account safety checks are unavailable.');
+  if (data.blocked) throw new RequestError(403, 'Your account is suspended or banned. Contact a platform administrator for review.');
+}
+
+function messageSpamSignals(body: string) {
+  const links = body.match(/https?:\/\/[^\s<>]+|discord\.gg\/[^\s<>]+/gi) ?? [];
+  const mentions = body.match(/@(everyone|here)\b|<@!?[a-z0-9-]+>|@[\p{L}\p{N}_-]+/giu) ?? [];
+  return { link: links.length ? links[0].toLowerCase().replace(/[.,!?;)]+$/, '').slice(0, 128) : null, mentions: new Set(mentions.map(x => x.toLowerCase())).size + mentions.filter(x => /^@(everyone|here)$/i.test(x)).length };
+}
+
+async function checkSpam(user: User, kind: string, roomId: string | null = null, channelId: string | null = null, body = '') {
+  const signal = messageSpamSignals(body);
+  const linkKey = signal.link ? Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(signal.link))), byte => byte.toString(16).padStart(2, '0')).join('') : null;
+  const { data, error } = await admin.rpc('check_platform_spam', {
+    p_user_id: user.id, p_kind: kind, p_room_id: roomId, p_channel_id: channelId,
+    p_link_key: linkKey, p_mentions: signal.mentions,
+  });
+  if (error || !data) throw new RequestError(503, 'Safety checks are unavailable. Please retry later.');
+  if (!data.allowed) throw new RequestError(data.rate_limited ? 429 : 403, data.rate_limited
+    ? 'Too many uploads. Please wait a minute.'
+    : 'Sending is suspended for safety review. Contact a platform administrator.');
+}
+
+async function platformSafety(user: User, payload: Payload) {
+  await requirePlatformAdmin(user);
+  if (payload.operation === 'list') {
+    const { data, error } = await admin.rpc('list_platform_suspensions', { p_actor_id: user.id });
+    if (error) throw new RequestError(503, 'Could not load suspended accounts.');
+    return { accounts: data ?? [] };
+  }
+  const target = await profileForFriendIdentifier(payload.identifier);
+  if (!target) throw new RequestError(404, 'Account unavailable.');
+  if (!['suspend', 'unsuspend', 'ban_email'].includes(String(payload.operation))) throw new RequestError(400, 'Choose a moderation action.');
+  const { data, error } = await admin.rpc('moderate_platform_account', {
+    p_actor_id: user.id, p_target_id: target.user_id, p_action: payload.operation, p_reason: optionalText(payload.reason, 240),
+  });
+  if (error || !data) throw new RequestError(403, 'Action not allowed. Owners and your own account are protected; permanent email bans cannot be unsuspended.');
+  return { updated: true };
+}
+
 async function requireRegistered(user: User) {
   if (!isRegisteredUser(user)) {
     throw new RequestError(403, 'This browser session is no longer supported. Sign in with a registered Relay account.');
@@ -2699,6 +2756,8 @@ async function readImage(user: User, payload: Payload) {
 }
 
 async function uploadImage(user: User, payload: Payload) {
+  await checkSpam(user, 'image');
+  if (payload.kind === 'profile') await checkSpam(user, 'profile_change');
   const path = await imageTarget(user, payload, true);
   const bytes = decodedImage(payload.image);
   // Private bucket: all access is mediated by the authenticated API.
@@ -2740,11 +2799,13 @@ Deno.serve(async (request) => {
     const deletionStatusAction = action === 'account_deletion_status';
     const deletionStartAction = action === 'begin_account_deletion';
     if (!deletionStatusAction && !deletionStartAction) {
+      await requirePlatformAccess(user);
       await requireAccountNotPendingDeletion(user);
       await touchActivity(user);
     }
 
     switch (action) {
+      case 'platform_safety': return json(request, await platformSafety(user, payload));
       case 'delete_channel': return json(request, await deleteChannel(user, payload));
       case 'read_image': return json(request, await readImage(user, payload));
       case 'upload_image': return json(request, await uploadImage(user, payload));

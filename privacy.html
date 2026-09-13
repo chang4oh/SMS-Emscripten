@@ -29,7 +29,7 @@
         <p class="eyebrow">RELAY · PRIVACY NOTICE</p>
         <h1>Clear about the information that makes chat work.</h1>
         <p class="legal-intro">This notice explains what Relay currently stores and uses. Relay is an account-based, cloud-connected web chat service. It is written for the service as it exists today—not for features that may be added later.</p>
-        <p class="legal-meta">Last updated August 31, 2026</p>
+        <p class="legal-meta">Last updated September 12, 2026</p>
 
         <div class="legal-facts" aria-label="Privacy highlights">
             <div class="legal-fact"><strong>Account-based</strong><span>A Relay account is required to use rooms, friends, and chat.</span></div>
@@ -46,7 +46,8 @@
                     <li><strong>Chat and room information:</strong> message text, message time, author display name and Unique ID, room names, room access settings, membership and moderation records, and room roles.</li>
                     <li><strong>Account information:</strong> Supabase Auth processes the email and password or Google identity information you use to sign in. Relay may show the email associated with your account inside your account area.</li>
                     <li><strong>Service activity:</strong> a short-lived presence signal and recent activity time so Relay can show aggregate online counts and keep active sessions working.</li>
-                    <li><strong>Ephemeral typing:</strong> when you type in an open room, current room members may receive an “is typing” signal. A host or moderator can optionally enable short live typing previews for that room. These signals are not added to Relay’s chat history, application database tables, or browser storage.</li>
+                    <li><strong>Ephemeral typing:</strong> current chat members may receive an “is typing” signal. You can opt in to share up to 240 characters of your unsent draft with that chat. Draft previews are temporary and are not saved as chat messages. Connected Apps approved by a host or moderator may separately receive short-lived typing and draft events within their granted permissions; those events use temporary service-side storage. An external app may retain data it receives under its own practices.</li>
+                    <li><strong>Safety:</strong> Relay checks message rates, mention counts, repeated-link fingerprints, new-conversation rates, and profile-change timing. Temporary detection signals expire after one day and are removed by maintenance. Administrators can review suspension reasons and restore suspended accounts. Permanent email bans retain the associated email privately to prevent reuse, including after account deletion.</li>
                 </ul>
             </section>
 
@@ -72,7 +73,7 @@
             <section class="legal-section">
                 <h2>Retention and room cleanup</h2>
                 <p>Messages are retained with their chat history. When a room becomes empty, Relay removes it from the active product and archives it. A room host can close a room, and a Relay site owner or administrator can close any room when needed, with an optional recorded reason. Closing or deleting a room removes it from the active product while retaining history and moderation records for safety and review.</p>
-                <p>Relay does not promise immediate erasure of every historical record. Account, room, and message retention may be adjusted as the service develops and this notice will be updated when a material change is made available.</p>
+                <p>Requesting account deletion hides your account and messages immediately and schedules permanent removal after a 30-day private retention period. Servers with other members require ownership transfer or closure first. Platform ownership cannot be transferred through the app. Permanent email-ban records are retained separately for abuse prevention. Retired channel images and deleted-server icons are eligible for maintenance cleanup after a 30-day grace period.</p>
             </section>
 
             <section class="legal-section">

@@ -641,6 +641,9 @@ kbd { border: 1px solid rgba(211, 220, 255, .17); border-radius: 4px; padding: 1
 .page-list-filters { display: flex; flex-wrap: wrap; gap: 6px; max-width: 440px; margin: 18px 0 12px; padding: 4px; border: 1px solid var(--relay-line); border-radius: 10px; }
 .page-list-filters .conversation-mode { min-height: 44px; padding: 8px 12px; }
 .inbox-show-more { display: block; margin: 16px auto; min-height: 44px; }
+.live-draft-control { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: .75rem; color: var(--relay-muted); }
+.live-draft-control input { width: 16px; height: 16px; margin: 0; }
+.live-draft-preview { margin: 5px 0; padding: 7px 9px; border-left: 2px solid var(--relay-muted); overflow-wrap: anywhere; white-space: pre-wrap; font-style: italic; }
 .channel-icon { display: inline-block; width: 22px; height: 22px; border-radius: 6px; overflow: hidden; flex: 0 0 auto; }
 .relay-channel-item { display: flex; align-items: center; gap: 7px; }
 .profile-avatar, .profile-avatar.large, .content-row-avatar,

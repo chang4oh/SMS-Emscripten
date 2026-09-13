@@ -98,6 +98,16 @@ async function removeAccountAvatar(userId: string) {
   return !error;
 }
 
+async function cleanupRetiredImages() {
+  const { data, error } = await admin.rpc('relay_image_cleanup_candidates');
+  if (error) return false;
+  const paths = (Array.isArray(data) ? data : []).map(row => row?.path).filter((path): path is string =>
+    typeof path === 'string' && /^(servers\/[0-9a-f-]{36}\/icon\.webp|channels\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.webp)$/.test(path));
+  if (!paths.length) return true;
+  const { error: removalError } = await admin.storage.from('relay-images').remove(paths);
+  return !removalError;
+}
+
 Deno.serve(async (request) => {
   if (request.method !== 'POST') return response(405, { error: 'Use POST for this endpoint.' });
 
@@ -112,6 +122,10 @@ Deno.serve(async (request) => {
       await purgeAccount(userId);
     }
 
+    // Unrelated image errors must not postpone due account purges.
+    if (!await cleanupRetiredImages()) throw new RequestError(503, 'Image cleanup needs a retry.');
+    const { error: signalError } = await admin.rpc('cleanup_relay_spam_signals');
+    if (signalError) console.error('Expired spam-signal cleanup needs a retry.');
     // Keep the response intentionally non-enumerating. A valid scheduler can
     // observe job health in Cron/Function logs; callers learn no account data.
     return response(200, { ok: true });

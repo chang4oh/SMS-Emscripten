@@ -79,6 +79,7 @@
         typingLastSentAt: new Map(),
         channelReadTimers: new Map(),
         draftsByRoom: new Map(),
+        chatDraftSharing: new Set(),
         repliesByRoom: new Map(),
         imageRequests: new Map(),
         moderationByRoom: new Map(),
@@ -263,6 +264,7 @@
         for (const timer of state.channelReadTimers.values()) window.clearTimeout(timer);
         state.channelReadTimers.clear();
         state.draftsByRoom.clear();
+        state.chatDraftSharing.clear();
         state.repliesByRoom.clear();
         state.imageRequests.clear();
         state.moderationByRoom.clear();
@@ -425,6 +427,7 @@
             uniqueId: remote?.unique_id ?? 'Preparing…',
             displayName: remote?.display_name ?? 'Relay member',
             messageColor: remote?.message_color_key ?? 'sky',
+            allowNonfriendDms: remote?.allow_nonfriend_dms === true,
             profileVisibility: remote?.profile_visibility ?? 'lookup',
             showCreatedAt: Boolean(remote?.show_created_at),
             showAliases: Boolean(remote?.show_aliases),
@@ -470,8 +473,8 @@
             assistantEnabled: true,
             aiUserEnabled: true,
             allowAuthorColors: true,
-            // Raw drafts are available only to explicitly scoped Connected Apps;
-            // they are never shown in Relay's regular typing indicator.
+            // The retired room-wide switch stays off. Draft sharing now requires
+            // a sender's per-chat opt-in or explicitly scoped Connected Apps.
             typingPreviewEnabled: false,
             memberRole: remote.member_role ?? 'member',
             capabilities: remote.capabilities ?? {},
@@ -633,6 +636,9 @@
     }
 
     function prepareNavigation() {
+        const directPermission = element('input', { type: 'checkbox', id: 'profile-nonfriend-dms' });
+        directPermission.addEventListener('change', () => scheduleProfileSave(true));
+        dom.profileColor.after(element('label', { className: 'switch-row' }, [directPermission, element('span', { text: 'Allow direct messages from people who are not my friends' })]));
         dom.channelArchiveAction.after(button('Delete channel', 'button danger', () => {
             const target = state.channelDialog;
             const room = state.rooms.find((item) => item.id === target?.roomId);
@@ -1110,10 +1116,15 @@
             finally { add.disabled = false; }
         };
         const add = button('Add friend', 'button primary', () => void submit());
+        const messagePerson = button('Message person', 'button secondary', () => {
+            const identifier = normalizeText(input.value);
+            if (!identifier) { input.focus(); return; }
+            void startDirect({ unique_id: identifier });
+        });
         input.addEventListener('keydown', (event) => {
             if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); void submit(); }
         });
-        toolbar.append(input, add, button('Start chat', 'button secondary', openDirectDialog));
+        toolbar.append(input, add, messagePerson, button('Start chat', 'button secondary', openDirectDialog));
         page.append(toolbar);
         const filters = element('div', { className: 'page-list-filters', role: 'group', ariaLabel: 'Friend list filter' });
         for (const [filter, label] of [['accepted', 'All friends'], ['pending', 'Pending']]) {
@@ -1556,7 +1567,13 @@
 
     function renderTypingIndicator(room, channel) {
         const copy = typingCopy(room, channel);
-        return element('p', { id: 'typing-indicator', className: 'typing-indicator', text: copy, hidden: !copy });
+        return element('div', { id: 'typing-indicator', className: 'typing-indicator', hidden: !copy }, typingIndicatorContent(room, channel));
+    }
+
+    function typingIndicatorContent(room, channel) {
+        return [element('span', { text: typingCopy(room, channel) }), ...typingEntries(room.id, channel?.id ?? null)
+            .filter((entry) => entry.preview)
+            .map((entry) => element('p', { className: 'live-draft-preview', text: entry.displayName + ' · unsent draft: ' + entry.preview }))];
     }
 
     function refreshTypingIndicator(room, channel = activeChannel(room)) {
@@ -1564,7 +1581,7 @@
         const indicator = byId('typing-indicator');
         if (!indicator) return;
         const copy = typingCopy(room, channel);
-        indicator.textContent = copy;
+        indicator.replaceChildren(...typingIndicatorContent(room, channel));
         indicator.hidden = !copy;
     }
 
@@ -1630,9 +1647,8 @@
         } else {
             entries.set(entryKey, {
                 displayName,
-                // Connected Apps may receive an opted-in draft server-side, but
-                // the regular Relay UI deliberately never renders raw drafts.
-                preview: '',
+                // Only the server's opt-in v3 event includes a chat draft.
+                preview: protocolVersion >= 3 && typeof payload.preview === 'string' ? payload.preview.slice(0, 240) : '',
                 sourceAppName,
                 expiresAt: Date.now() + 1_800
             });
@@ -1653,13 +1669,15 @@
         const channelId = channel?.id ?? null;
         clearTypingTimer(state.typingSendTimers, room.id, channelId);
         const typing = !forceStop && Boolean(String(value ?? '').trim());
-        const draft = typing && shouldShareConnectedAppDraft(room, channel)
+        const shareInChat = state.chatDraftSharing.has(conversationKey(room.id, channelId));
+        const draft = typing && (shareInChat || shouldShareConnectedAppDraft(room, channel))
             ? String(value ?? '').trim().slice(0, 240)
             : '';
         const payload = {
             // The bridge derives the actor identity from the signed-in session.
             // A raw sender ID must never be trusted from the browser.
             typing,
+            shareInChat,
             ...(draft
                 ? { preview: draft }
                 : {})
@@ -1718,6 +1736,13 @@
         const channelId = channel?.id ?? null;
         const key = conversationKey(room.id, channelId);
         const form = element('form', { className: 'relay-composer' });
+        const sharing = element('input', { type: 'checkbox', ariaLabel: 'Share my unsent draft with this chat' });
+        sharing.checked = state.chatDraftSharing.has(key);
+        sharing.addEventListener('change', () => {
+            if (sharing.checked) state.chatDraftSharing.add(key); else state.chatDraftSharing.delete(key);
+            void publishTyping(room, channel, input.value);
+        });
+        form.append(element('label', { className: 'live-draft-control', title: 'Opt in to share up to 240 characters of unsent text with this chat. Resets on sign-out.' }, [sharing, element('span', { text: 'Share live draft with chat' })]));
         const label = room.kind === 'direct' ? room.name : '#' + (channel?.name ?? room.name);
         const input = element('textarea', { placeholder: 'Message ' + label, ariaLabel: 'Message ' + label });
         input.rows = 1;
@@ -2774,10 +2799,13 @@
         dom.profileDialogCurrentId.textContent = profile.uniqueId;
         dom.profileDisplayName.value = profile.displayName;
         dom.profileColor.value = profile.messageColor;
+        byId('profile-nonfriend-dms').checked = profile.allowNonfriendDms === true;
         dom.profileError.textContent = '';
         dom.platformAdminPanel.hidden = !state.isSiteAdmin;
         dom.platformAdminAssign.hidden = state.siteRole !== 'owner';
         dom.platformAdminList.replaceChildren();
+        dom.profileForm.querySelector('#platform-safety-panel')?.remove();
+        if (state.isSiteAdmin) dom.platformAdminPanel.after(renderPlatformSafetyPanel());
         updateAccountDeletionControl();
         if (!dom.profileDialog.open) dom.profileDialog.showModal();
         void refreshGoogleLinkControl();
@@ -3065,7 +3093,8 @@
         const displayName = normalizeText(dom.profileDisplayName.value);
         if (!displayName) { dom.profileError.textContent = 'Choose a display name.'; return; }
         const messageColorKey = dom.profileColor.value;
-        if (state.profile && displayName === state.profile.displayName && messageColorKey === state.profile.messageColor) {
+        const allowNonfriendDms = byId('profile-nonfriend-dms').checked;
+        if (state.profile && displayName === state.profile.displayName && messageColorKey === state.profile.messageColor && allowNonfriendDms === state.profile.allowNonfriendDms) {
             dom.profileError.textContent = 'Saved.';
             return;
         }
@@ -3074,7 +3103,8 @@
         try {
             const result = await state.cloud.updateProfile({
                 displayName,
-                messageColorKey
+                messageColorKey,
+                allowNonfriendDms
             });
             state.profile = mapProfile(result.profile ?? result);
             await state.store.saveProfile(state.profile);
@@ -3093,6 +3123,43 @@
                 scheduleProfileSave(true);
             }
         }
+    }
+
+    function renderPlatformSafetyPanel() {
+        const panel = element('section', { id: 'platform-safety-panel', className: 'app-connection-panel' });
+        panel.append(element('h3', { text: 'Platform safety' }), element('p', { className: 'field-help', text: 'Suspend accounts indefinitely, review automatic spam suspensions, or permanently ban an account’s current email. Owner and self-actions are protected.' }));
+        const identifier = element('input', { ariaLabel: 'Account name or Unique ID to moderate', placeholder: 'Display name or Unique ID', maxLength: 40 });
+        const reason = element('input', { ariaLabel: 'Moderation reason', placeholder: 'Reason (optional)', maxLength: 240 });
+        const error = element('p', { className: 'form-error', role: 'status' });
+        const list = element('div', { className: 'content-list' });
+        let busy = false;
+        const act = async (operation, target = identifier.value) => {
+            if (busy || !normalizeText(target)) return;
+            if (!window.confirm(operation === 'ban_email' ? 'Permanently ban this account and its current email from Relay? This is not undone by Unsuspend.' : operation === 'unsuspend' ? 'Restore this account’s access?' : 'Suspend this account indefinitely until an administrator reviews it?')) return;
+            busy = true;
+            try {
+                await state.cloud.request('platform_safety', { operation, identifier: target, reason: reason.value });
+                error.textContent = 'Updated.';
+                await refresh();
+            } catch (err) { error.textContent = errorMessage(err); }
+            finally { busy = false; }
+        };
+        const refresh = async () => {
+            try {
+                const result = await state.cloud.request('platform_safety', { operation: 'list' });
+                list.replaceChildren();
+                if (!result.accounts?.length) list.append(element('p', { text: 'No suspended accounts.' }));
+                for (const account of result.accounts ?? []) {
+                    const row = element('article', { className: 'content-row' });
+                    row.append(element('div', { className: 'content-row-copy' }, [element('strong', { text: account.display_name }), element('small', { text: account.unique_id + ' · ' + (account.suspension_reason || 'Platform moderation') + (account.email_banned ? ' · Email permanently banned' : '') })]));
+                    if (!account.email_banned) row.append(button('Unsuspend', 'small-button', () => void act('unsuspend', account.unique_id)));
+                    list.append(row);
+                }
+            } catch (err) { error.textContent = errorMessage(err); }
+        };
+        panel.append(identifier, reason, element('div', { className: 'modal-actions' }, [button('Suspend', 'button danger', () => void act('suspend')), button('Unsuspend', 'button secondary', () => void act('unsuspend')), button('Ban email permanently', 'button danger', () => void act('ban_email'))]), error, list);
+        void refresh();
+        return panel;
     }
 
     async function loadPlatformAdmins() {
