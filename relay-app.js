@@ -79,6 +79,7 @@
         typingLastSentAt: new Map(),
         channelReadTimers: new Map(),
         draftsByRoom: new Map(),
+        chatDraftSharing: new Set(),
         repliesByRoom: new Map(),
         imageRequests: new Map(),
         moderationByRoom: new Map(),
@@ -263,6 +264,7 @@
         for (const timer of state.channelReadTimers.values()) window.clearTimeout(timer);
         state.channelReadTimers.clear();
         state.draftsByRoom.clear();
+        state.chatDraftSharing.clear();
         state.repliesByRoom.clear();
         state.imageRequests.clear();
         state.moderationByRoom.clear();
@@ -672,7 +674,7 @@
         nav.after(modes);
         const heading = dom.commandDialog.querySelector('.command-heading');
         heading.append(button('×', 'bare-icon', () => dom.commandDialog.close(), { ariaLabel: 'Close search' }));
-        byId('mobile-inbox').querySelector('small').textContent = 'Inbox';
+        byId('mobile-inbox').querySelector('small').textContent = 'Notifications';
         state.listMode = 'communities';
     }
 
@@ -755,14 +757,7 @@
             control.append(element('span', { className: 'connected-app-marker', text: '↗', title: 'Connected App active', 'aria-hidden': 'true' }));
         }
         if (unread) control.append(element('b', { className: 'room-unread', text: unread > 99 ? '99+' : String(unread), 'aria-hidden': 'true' }));
-        const row = element('div', { className: 'conversation-row' });
-        row.append(control);
-        if (active) {
-            const actions = element('div', { className: 'conversation-actions', ariaLabel: room.name + ' controls' });
-            actions.append(dom.headerPeopleButton, dom.headerSettingsButton);
-            row.append(actions);
-        }
-        return row;
+        return control;
     }
 
     function renderCommunityChannelRow(room, channel, archived = false) {
@@ -782,6 +777,7 @@
         if (activeRoomAppInstallations(room, channel).length) {
             control.append(element('span', { className: 'connected-app-marker', text: '↗', title: 'Connected App active', 'aria-hidden': 'true' }));
         }
+        control.prepend(element('span', { className: 'channel-icon', text: '#' }));
         row.append(control);
         if (unread) row.append(element('b', { className: 'room-unread channel-unread', text: unread > 99 ? '99+' : String(unread), 'aria-hidden': 'true' }));
         if (roomCapabilities(room).can_manage_channels) {
@@ -908,10 +904,10 @@
         dom.channelNameInput.value = mode === 'create' || mode === 'delete' ? '' : (channel?.name ?? '');
         dom.channelNameFields.querySelector('label').textContent = mode === 'delete' ? 'Type ' + channel.name + ' to confirm' : 'Channel name';
         dom.channelForm.querySelector('.image-upload-controls')?.remove();
-        const copy = mode === 'restore' ? ['ARCHIVED CHANNEL', 'Manage ' + channel.name, 'Restore channel'] : mode === 'delete' ? ['DELETE CHANNEL', 'Delete ' + channel.name, 'Permanently delete'] : mode === 'archive'
-            ? ['ARCHIVE CHANNEL', 'Archive ' + channel.name, 'Archive channel']
+        const copy = mode === 'restore' ? ['ARCHIVED CHANNEL', 'Manage #' + channel.name, 'Restore channel'] : mode === 'delete' ? ['DELETE CHANNEL', 'Delete #' + channel.name, 'Permanently delete'] : mode === 'archive'
+            ? ['ARCHIVE CHANNEL', 'Archive #' + channel.name, 'Archive channel']
             : mode === 'rename'
-                ? ['CHANNEL SETTINGS', 'Manage ' + channel.name, 'Save channel']
+                ? ['CHANNEL SETTINGS', 'Manage #' + channel.name, 'Save channel']
                 : ['TEXT CHANNEL', 'Create channel', 'Create channel'];
         dom.channelDialogKicker.textContent = copy[0];
         dom.channelDialogTitle.textContent = copy[1];
@@ -941,7 +937,7 @@
                 if (!created) throw new Error('The new channel could not be loaded.');
                 publishChannelLifecycle(room, 'created', created.id);
                 closeChannelDialog();
-                setStatus(created.name + ' created.');
+                setStatus('#' + created.name + ' created.');
                 await selectChannel(room.id, created.id);
                 return;
             }
@@ -953,7 +949,7 @@
                 publishChannelLifecycle(room, 'restored', restored.id);
                 closeChannelDialog();
                 await selectChannel(room.id, restored.id);
-                setStatus(restored.name + ' restored. Its history is preserved.');
+                setStatus('#' + restored.name + ' restored. Its history is preserved.');
                 return;
             }
             if (target.mode === 'delete') {
@@ -981,7 +977,7 @@
                 publishChannelLifecycle(room, 'updated', updated.id);
                 closeChannelDialog();
                 renderAll();
-                setStatus('Channel renamed to ' + updated.name + '.');
+                setStatus('Channel renamed to #' + updated.name + '.');
                 return;
             }
             if (channel.isDefault) throw new Error('The default channel cannot be archived.');
@@ -990,7 +986,7 @@
             if (!archived) throw new Error('The archived channel could not be loaded.');
             publishChannelLifecycle(room, 'archived', archived.id);
             closeChannelDialog();
-            setStatus(archived.name + ' is archived. Its history is retained as read-only.');
+            setStatus('#' + archived.name + ' is archived. Its history is retained as read-only.');
             if (state.activeRoomId === room.id && state.activeChannelId === archived.id) {
                 await selectChannel(room.id, defaultChannelFor(room)?.id ?? null);
             } else {
@@ -1014,14 +1010,13 @@
         else if (state.route === 'room') {
             room = activeRoom();
             const channel = activeChannel(room);
-            title = room?.kind === 'direct' ? (room?.name ?? 'Direct message') : (channel ? channel.name : (room?.name ?? 'Room'));
+            title = room?.kind === 'direct' ? (room?.name ?? 'Direct message') : (channel ? '# ' + channel.name : (room?.name ?? 'Room'));
             kicker = room?.kind === 'direct' ? 'DIRECT MESSAGE' : (room?.accessMode === 'private' ? 'PRIVATE SERVER' : 'PUBLIC SERVER');
-            mark = '';
+            mark = room?.kind === 'direct' ? '@' : '#';
         }
         dom.headerTitle.textContent = title;
         dom.headerKicker.textContent = kicker;
         dom.headerMark.textContent = mark;
-        dom.headerMark.hidden = Boolean(room);
         dom.headerPeopleButton.hidden = !room;
         dom.headerSettingsButton.hidden = !room;
         const activeApps = room ? activeRoomAppInstallations(room, activeChannel(room)) : [];
@@ -1209,11 +1204,11 @@
                     const unread = Math.max(0, Number(entry.unreadCount) || 0);
                     const activityAt = entry.lastMessageAt;
                     const row = element('article', { className: 'content-row' });
-                    row.append(element('span', { className: 'content-row-avatar', text: initials(room.name) }));
+                    row.append(element('span', { className: 'content-row-avatar', text: room.kind === 'direct' ? '@' : '#' }));
                     const copy = element('div', { className: 'content-row-copy' });
                     const conversationName = room.kind === 'direct'
                         ? room.name
-                        : room.name + ' · ' + (channel.name ?? 'general');
+                        : room.name + ' · #' + (channel.name ?? 'general');
                     const conversationType = room.kind === 'direct'
                         ? 'Direct conversation'
                         : ((channel.archived ? 'Archived ' : '') + 'text channel');
@@ -1366,11 +1361,11 @@
             const welcomeCopy = room.kind === 'direct'
                 ? 'This direct conversation is private to the two people in it.'
                 : channel
-                    ? 'You’re at the beginning of ' + channel.name + '.'
+                    ? 'You’re at the beginning of #' + channel.name + '.'
                     : room.accessMode === 'private'
                         ? 'This private server is ready for the people you invited.'
                         : 'Start the conversation. Public servers are listed in Join.';
-            const welcomeTitle = room.kind === 'direct' ? 'Welcome to ' + room.name : (channel ? channel.name : 'Welcome to ' + room.name);
+            const welcomeTitle = room.kind === 'direct' ? 'Welcome to ' + room.name : (channel ? '#' + channel.name : 'Welcome to ' + room.name);
             welcome.append(element('h2', { text: welcomeTitle }), element('p', { text: welcomeCopy }));
             scroll.append(welcome);
         }
@@ -1378,7 +1373,7 @@
         if (channel?.archived) {
             chat.append(scroll, element('p', {
                 className: 'archived-channel-notice',
-                text: channel.name + ' is archived. Its retained history is read-only.'
+                text: '#' + channel.name + ' is archived. Its retained history is read-only.'
             }));
         } else {
             chat.append(scroll, renderTypingIndicator(room, channel), renderComposer(room, channel));
@@ -1674,8 +1669,8 @@
         const channelId = channel?.id ?? null;
         clearTypingTimer(state.typingSendTimers, room.id, channelId);
         const typing = !forceStop && Boolean(String(value ?? '').trim());
-        const shareInChat = false;
-        const draft = typing && shouldShareConnectedAppDraft(room, channel)
+        const shareInChat = state.chatDraftSharing.has(conversationKey(room.id, channelId));
+        const draft = typing && (shareInChat || shouldShareConnectedAppDraft(room, channel))
             ? String(value ?? '').trim().slice(0, 240)
             : '';
         const payload = {
@@ -1741,7 +1736,14 @@
         const channelId = channel?.id ?? null;
         const key = conversationKey(room.id, channelId);
         const form = element('form', { className: 'relay-composer' });
-        const label = room.kind === 'direct' ? room.name : (channel?.name ?? room.name);
+        const sharing = element('input', { type: 'checkbox', ariaLabel: 'Share my unsent draft with this chat' });
+        sharing.checked = state.chatDraftSharing.has(key);
+        sharing.addEventListener('change', () => {
+            if (sharing.checked) state.chatDraftSharing.add(key); else state.chatDraftSharing.delete(key);
+            void publishTyping(room, channel, input.value);
+        });
+        form.append(element('label', { className: 'live-draft-control', title: 'Opt in to share up to 240 characters of unsent text with this chat. Resets on sign-out.' }, [sharing, element('span', { text: 'Share live draft with chat' })]));
+        const label = room.kind === 'direct' ? room.name : '#' + (channel?.name ?? room.name);
         const input = element('textarea', { placeholder: 'Message ' + label, ariaLabel: 'Message ' + label });
         input.rows = 1;
         input.maxLength = 2000;
@@ -2296,7 +2298,7 @@
                 mergeMessages(room.id, [event], false, channelId);
                 renderView({ room: { viewport, scrollBehavior: viewport?.nearBottom ? 'bottom' : 'preserve' } });
                 if (event._relay_event_type === 'INSERT' && !wasKnown && incoming.authorUniqueId && incoming.authorUniqueId !== state.profile?.uniqueId) {
-                    announce(incoming.authorDisplayName + ' sent a new message in ' + (channel ? channel.name : room.name) + '.');
+                    announce(incoming.authorDisplayName + ' sent a new message in ' + (channel ? '#' + channel.name : room.name) + '.');
                 }
                 if (event._relay_event_type === 'INSERT' && viewport?.nearBottom) scheduleChannelRead(room, channel);
             }, (event) => {
@@ -2850,7 +2852,7 @@
 
     function roomGuideSummary(room, channel = activeChannel(room)) {
         const messages = messagesFor(room.id, channel?.id ?? null);
-        const scopeName = room.kind === 'direct' ? 'this conversation' : (channel?.name ?? room.name);
+        const scopeName = room.kind === 'direct' ? 'this conversation' : '#' + (channel?.name ?? room.name);
         if (!messages.length) return 'No messages have been sent in ' + scopeName + ' yet. Start the conversation and Relay Guide can provide a private channel snapshot here.';
         const participants = new Set(messages.map((message) => message.authorDisplayName).filter(Boolean));
         const stopWords = new Set(['about', 'after', 'again', 'also', 'and', 'are', 'been', 'but', 'can', 'for', 'from', 'have', 'into', 'just', 'not', 'that', 'the', 'their', 'then', 'they', 'this', 'with', 'your']);
@@ -3702,7 +3704,7 @@
                     .filter((channel) => !channel.archived && !channel.isHidden)
                     .map((channel) => ({
                         kind: 'channel',
-                        mark: '•',
+                        mark: '#',
                         title: channel.name,
                         subtitle: room.name + ' · text channel',
                         action: () => void selectChannel(room.id, channel.id)
