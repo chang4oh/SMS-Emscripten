@@ -496,6 +496,8 @@
             displayName: remote?.display_name ?? 'Relay member',
             messageColor: remote?.message_color_key ?? 'sky',
             allowNonfriendDms: remote?.allow_nonfriend_dms === true,
+            socialLinks: remote?.social_links ?? [],
+            showLinkedAccounts: remote?.show_linked_accounts === true,
             profileVisibility: remote?.profile_visibility ?? 'lookup',
             showCreatedAt: Boolean(remote?.show_created_at),
             showAliases: Boolean(remote?.show_aliases),
@@ -2877,13 +2879,23 @@
     function openProfileDialog() {
         const profile = state.profile;
         if (!profile) return;
+        dom.profileForm.querySelector('#profile-connections-editor')?.remove();
+        const connectionEditor = element('section',{id:'profile-connections-editor',className:'profile-connections'});
+        connectionEditor.append(element('h3',{text:'Connections'}),element('p',{className:'field-help',text:'Public links appear as unverified links on your profile. Never paste private URLs, tokens, or passwords.'}));
+        for(let index=0;index<3;index++) {
+            const input=element('input',{type:'url',id:'profile-social-link-'+index,ariaLabel:'Public profile link '+(index+1),placeholder:'https://github.com/your-name',value:profile.socialLinks[index] || '',maxLength:500});
+            input.addEventListener('blur',()=>scheduleProfileSave(true));
+            connectionEditor.append(input);
+        }
+        const showLinked=element('input',{id:'profile-show-linked-accounts',type:'checkbox',checked:profile.showLinkedAccounts});
+        showLinked.addEventListener('change',()=>scheduleProfileSave(true));
+        connectionEditor.append(element('label',{className:'switch-row'},[showLinked,element('span',{text:'Show verified linked accounts on my public profile (never my email)'})]));
+        dom.profileForm.querySelector('.modal-actions').before(connectionEditor);
         setMobileDrawer(false);
-        dom.profileDialogAvatar.textContent = initials(profile.displayName);
-        attachImage(dom.profileDialogAvatar, { kind: 'profile', uniqueId: profile.uniqueId });
+        refreshProfileAvatar(dom.profileDialogAvatar, profile);
         dom.profileForm.querySelector('.image-upload-controls')?.remove();
         dom.profileForm.querySelector('.profile-dialog-identity').after(imageControls({ kind: 'profile' }, () => {
-            dom.profileDialogAvatar.textContent = initials(state.profile.displayName);
-            attachImage(dom.profileDialogAvatar, { kind: 'profile', uniqueId: state.profile.uniqueId });
+            refreshProfileAvatar(dom.profileDialogAvatar, state.profile);
             renderAll();
         }));
         dom.profileDialogCurrentName.textContent = profile.displayName;
@@ -2906,17 +2918,33 @@
     async function openPublicProfile(uniqueId) {
         const normalizedId = normalizeText(uniqueId).toUpperCase();
         if (!normalizedId) return;
+        dom.profileViewDialog.dataset.profileId = normalizedId;
         dom.profileViewError.textContent = '';
         dom.profileViewContent.replaceChildren(element('p', { className: 'field-help', text: 'Loading profile…' }));
         if (!dom.profileViewDialog.open) dom.profileViewDialog.showModal();
         try {
             const result = await state.cloud.getProfile(normalizedId);
+            if (!dom.profileViewDialog.open || dom.profileViewDialog.dataset.profileId !== normalizedId) return;
             const profile = result.profile ?? result;
+            memberStatuses.set(normalizedId, profile.presence || 'offline');
+            dom.profileViewDialog.classList.add('member-profile-card');
+            const banner = element('div', { className: 'member-profile-banner', ariaHidden: 'true' });
             const identity = element('div', { className: 'profile-view-identity' });
             identity.append(attachImage(element('span', { className: 'profile-avatar large', text: initials(profile.display_name) }), { kind: 'profile', uniqueId: profile.unique_id }));
             const copy = element('div');
             copy.append(element('strong', { text: profile.display_name ?? 'Relay member' }), element('small', { text: profile.unique_id ?? normalizedId }));
             identity.append(copy);
+            copy.append(element('small', { text: ({online:'Online',busy:'Busy',dnd:'Do not disturb',offline:'Offline'})[profile.presence] || 'Offline' }));
+            const self = normalizedId === state.profile?.uniqueId;
+            const actions = element('div', { className: 'member-profile-actions' });
+            if (self) {
+                actions.append(button('Edit profile','button secondary',()=>{ dom.profileViewDialog.close(); openProfileDialog(); }));
+            } else {
+                actions.append(button('Message','button primary',()=>{ dom.profileViewDialog.close(); void startDirect({unique_id:normalizedId}); }));
+                const friendship = state.friends.find(friend=>friend.unique_id===normalizedId);
+                if (!friendship) actions.append(button('Add friend','button secondary',()=>void requestFriend(normalizedId)));
+                else actions.append(element('span',{className:'field-help',text:friendship.status==='accepted'?'Friends':'Friend request pending'}));
+            }
 
             const facts = element('div', { className: 'profile-facts' });
             facts.append(element('div', { className: 'profile-fact' }, [element('span', { text: 'Account type' }), element('strong', { text: profile.account_kind === 'registered' ? 'Registered account' : 'Archived account' })]));
@@ -2931,7 +2959,42 @@
                     aliasSection.append(element('div', { className: 'alias-row' }, [element('strong', { text: alias.display_name ?? 'Previous name' }), element('span', { text: alias.changed_at ? formatDate(alias.changed_at, { dateStyle: 'medium' }) : '' })]));
                 }
             }
-            dom.profileViewContent.replaceChildren(identity, facts, aliasSection);
+            const about = element('section', { className: 'member-profile-panel', role:'tabpanel', id:'member-about' });
+            const connections = element('section', { className:'profile-connections' });
+            connections.append(element('h3',{text:'Connections'}));
+            for(const link of profile.social_links || []) {
+                let url; try { url=new URL(link); } catch { continue; }
+                if(url.protocol!=='https:' || url.username || url.password) continue;
+                connections.append(element('a',{className:'profile-connection',href:url.href,target:'_blank',rel:'noopener noreferrer',text:url.hostname+' ↗ · Unverified link',title:url.href}));
+            }
+            for(const provider of profile.linked_accounts || []) connections.append(element('p',{className:'profile-connection',text:provider+' · Verified sign-in'+(profile.linked_accounts_private?' · only you':'')}));
+            if(connections.childElementCount===1) connections.append(element('p',{className:'field-help',text:'No public connections shared.'}));
+            about.append(facts, aliasSection, connections);
+            const friends = element('section',{className:'member-profile-panel',role:'tabpanel',id:'member-mutual-friends',hidden:true});
+            const servers = element('section',{className:'member-profile-panel',role:'tabpanel',id:'member-mutual-servers',hidden:true});
+            for(const friend of profile.mutual_friends || []) friends.append(button(friend.display_name,'profile-connection',()=>void openPublicProfile(friend.unique_id)));
+            for(const server of profile.mutual_servers || []) servers.append(button(server.name,'profile-connection',()=>{
+                const room=state.rooms.find(room=>room.remoteId===server.id);
+                if(room){ dom.profileViewDialog.close(); void selectRoom(room.id); }
+            }));
+            if(!friends.childElementCount) friends.append(element('p',{className:'field-help',text:'No mutual friends.'}));
+            if(!servers.childElementCount) servers.append(element('p',{className:'field-help',text:'No shared Servers.'}));
+            const tabs = element('div',{className:'member-profile-tabs',role:'tablist',ariaLabel:'Profile information'});
+            const panels=[about,friends,servers];
+            for(const [index,label] of ['About me','Mutual friends','Mutual Servers'].entries()) {
+                const tab=button(label,'profile-tab',()=>{
+                    panels.forEach((panel,i)=>{panel.hidden=i!==index;});
+                    Array.from(tabs.children).forEach((control,i)=>{control.setAttribute('aria-selected',String(i===index));control.tabIndex=i===index?0:-1;});
+                },{role:'tab','aria-selected':String(index===0),'aria-controls':panels[index].id,tabIndex:index===0?0:-1});
+                tab.addEventListener('keydown',event=>{
+                    if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
+                    event.preventDefault();
+                    const next=event.key==='Home'?0:event.key==='End'?2:(index+(event.key==='ArrowRight'?1:2))%3;
+                    tabs.children[next].click();tabs.children[next].focus();
+                });
+                tabs.append(tab);
+            }
+            dom.profileViewContent.replaceChildren(banner, identity, actions, tabs, ...panels);
         } catch (error) {
             dom.profileViewError.textContent = errorMessage(error);
         }
@@ -3185,7 +3248,9 @@
         if (!displayName) { dom.profileError.textContent = 'Choose a display name.'; return; }
         const messageColorKey = dom.profileColor.value;
         const allowNonfriendDms = byId('profile-nonfriend-dms').checked;
-        if (state.profile && displayName === state.profile.displayName && messageColorKey === state.profile.messageColor && allowNonfriendDms === state.profile.allowNonfriendDms) {
+        const socialLinks = [0,1,2].map(index=>byId('profile-social-link-'+index)?.value.trim() || '').filter(Boolean);
+        const showLinkedAccounts = byId('profile-show-linked-accounts')?.checked === true;
+        if (state.profile && displayName === state.profile.displayName && messageColorKey === state.profile.messageColor && allowNonfriendDms === state.profile.allowNonfriendDms && JSON.stringify(socialLinks)===JSON.stringify(state.profile.socialLinks) && showLinkedAccounts===state.profile.showLinkedAccounts) {
             dom.profileError.textContent = 'Saved.';
             return;
         }
@@ -3195,7 +3260,9 @@
             const result = await state.cloud.updateProfile({
                 displayName,
                 messageColorKey,
-                allowNonfriendDms
+                allowNonfriendDms,
+                socialLinks,
+                showLinkedAccounts
             });
             state.profile = mapProfile(result.profile ?? result);
             await state.store.saveProfile(state.profile);
@@ -4030,6 +4097,11 @@
         byId('close-metrics-dialog').addEventListener('click', () => dom.metricsDialog.close());
         byId('cancel-metrics-dialog').addEventListener('click', () => dom.metricsDialog.close());
         byId('close-profile-view-dialog').addEventListener('click', () => dom.profileViewDialog.close());
+        dom.profileViewDialog.addEventListener('click',event=>{
+            if(event.target!==dom.profileViewDialog)return;
+            const rect=dom.profileViewDialog.getBoundingClientRect();
+            if(event.clientX<rect.left || event.clientX>rect.right || event.clientY<rect.top || event.clientY>rect.bottom)dom.profileViewDialog.close();
+        });
         byId('close-profile-view-dialog-secondary').addEventListener('click', () => dom.profileViewDialog.close());
         byId('close-direct-dialog').addEventListener('click', () => dom.directDialog.close());
         byId('cancel-direct-dialog').addEventListener('click', () => dom.directDialog.close());

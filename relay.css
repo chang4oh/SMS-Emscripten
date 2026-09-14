@@ -389,6 +389,25 @@ kbd { border: 1px solid rgba(211, 220, 255, .17); border-radius: 4px; padding: 1
 .profile-view-identity > div { min-width: 0; display: grid; gap: 3px; }
 .profile-view-identity strong, .profile-view-identity small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .profile-view-identity small { color: var(--relay-muted); font-size: .73rem; }
+.member-profile-card { width: min(460px, calc(100vw - 28px)); background: linear-gradient(160deg,#302735,#241f29 55%,#28211e); border-color: #66516e; }
+.member-profile-card .modal-heading { margin-bottom: 8px; }
+.member-profile-banner { min-height: 96px; border-radius: 12px 12px 0 0; background: linear-gradient(115deg,#494066,#73536d); }
+.member-profile-card .profile-view-identity { border: 0; background: none; display: block; padding: 0 12px; margin-top: -48px; position: relative; }
+.member-profile-card .profile-view-identity .profile-avatar { width: 88px; height: 88px; border-radius: 50%; border: 5px solid #302735; font-size: 1.7rem; margin-bottom: 12px; }
+.member-profile-card .profile-view-identity [data-presence-id]::after { width: 18px; height: 18px; border-width: 4px; }
+.member-profile-card .profile-view-identity strong { font-size: 1.2rem; }
+.member-profile-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 0 12px; }
+.member-profile-tabs { display: flex; border-bottom: 1px solid var(--relay-line); gap: 4px; }
+.profile-tab { flex: 1; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--relay-muted); padding: 12px 4px; font: inherit; font-size: .78rem; cursor: pointer; }
+.profile-tab[aria-selected='true'] { color: white; border-bottom-color: #b5a0cb; }
+.member-profile-panel { min-height: 150px; border-radius: 10px; background: rgba(0,0,0,.22); padding: 14px; }
+.member-profile-panel[hidden] { display: none; }
+.profile-connections { display: grid; gap: 8px; margin-top: 14px; }
+.profile-connections h3 { font-size: .82rem; margin: 0; }
+.profile-connection { display: block; width: 100%; text-align: left; padding: 12px; margin: 4px 0; border: 1px solid var(--relay-line); border-radius: 8px; color: var(--relay-text); background: rgba(255,255,255,.025); font: inherit; font-size: .8rem; text-decoration: none; overflow-wrap: anywhere; }
+.ai-user-row .person-row-copy strong, .ai-user-row .person-row-copy small { white-space: normal; overflow: visible; }
+.ai-user-row .content-row-actions { max-width: none; }
+.ai-user-list { max-height: none; overflow: visible; }
 .profile-facts, .alias-list { display: grid; gap: 5px; }
 .profile-fact, .alias-row, .guide-card, .direct-picker-row { display: flex; align-items: center; gap: 9px; min-height: 38px; border: 1px solid var(--relay-line); border-radius: 10px; padding: 8px 9px; background: rgba(0,0,0,.1); }
 .profile-fact { justify-content: space-between; color: var(--relay-muted); font-size: .76rem; }

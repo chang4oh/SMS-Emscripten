@@ -18,6 +18,8 @@ const PROFILE_FIELDS = [
   'last_seen_at',
   'deletion_requested_at',
   'allow_nonfriend_dms',
+  'social_links',
+  'show_linked_accounts',
 ].join(', ');
 
 const ROOM_FIELDS = [
@@ -356,6 +358,8 @@ function publicProfile(profile: Row, includePrivateOptions = false) {
     result.message_color_key = profile.message_color_key;
     result.registered_at = profile.registered_at;
     result.allow_nonfriend_dms = profile.allow_nonfriend_dms === true;
+    result.social_links = profile.social_links ?? [];
+    result.show_linked_accounts = profile.show_linked_accounts === true;
   }
 
   return result;
@@ -1955,8 +1959,21 @@ async function processPendingAiReplyJobs(roomId: string, channelId: string | nul
   return replies;
 }
 
+function validatedSocialLinks(value: unknown) {
+  if (!Array.isArray(value) || value.length > 3) throw new RequestError(400,'Add up to three public links.');
+  return Array.from(new Set(value.map(entry=>{
+    if(typeof entry !== 'string' || entry.length>500) throw new RequestError(400,'Use a valid HTTPS profile link under 500 characters.');
+    let url: URL;
+    try { url=new URL(entry); } catch { throw new RequestError(400,'Use a complete HTTPS profile link.'); }
+    if(url.protocol !== 'https:' || url.username || url.password || !url.hostname.includes('.')) throw new RequestError(400,'Use an HTTPS profile link without credentials.');
+    return url.href;
+  })));
+}
+
 async function updateProfile(user: User, payload: Payload) {
   const changes: Row = {};
+  if(payload.socialLinks !== undefined) changes.social_links=validatedSocialLinks(payload.socialLinks);
+  if(payload.showLinkedAccounts !== undefined) changes.show_linked_accounts=requiredBoolean(payload.showLinkedAccounts,'Show linked accounts');
   if (payload.allowNonfriendDms !== undefined) changes.allow_nonfriend_dms = requiredBoolean(payload.allowNonfriendDms, 'Non-friend messages');
   if (payload.displayName !== undefined) changes.display_name = normalizedText(payload.displayName, 'Display name', 40);
   if (payload.messageColorKey !== undefined) {
@@ -2608,9 +2625,41 @@ async function getProfile(user: User, payload: Payload) {
     .limit(12);
   if (error) throw new RequestError(500, 'Could not load that profile.');
 
+  // Only return social relationships shared WITH the requesting member.
+  // Never expose the target's complete friend list or private server list.
+  const [ownFriends, targetFriends, ownRooms, targetRooms, presence] = await Promise.all([
+    admin.from('friendships').select('user_low,user_high').eq('status','accepted').or('user_low.eq.'+user.id+',user_high.eq.'+user.id).limit(1000),
+    admin.from('friendships').select('user_low,user_high').eq('status','accepted').or('user_low.eq.'+target.user_id+',user_high.eq.'+target.user_id).limit(1000),
+    admin.from('room_members').select('room_id').eq('user_id',user.id).is('left_at',null).limit(1000),
+    admin.from('room_members').select('room_id').eq('user_id',target.user_id).is('left_at',null).limit(1000),
+    admin.rpc('get_member_presence',{p_unique_ids:[target.unique_id]}),
+  ]);
+  if ([ownFriends,targetFriends,ownRooms,targetRooms,presence].some(result=>result.error)) throw new RequestError(503,'Could not load profile connections.');
+  const ownFriendIds = new Set((ownFriends.data ?? []).map((row: Row)=>row.user_low===user.id?row.user_high:row.user_low));
+  const mutualFriendIds = (targetFriends.data ?? []).map((row: Row)=>row.user_low===target.user_id?row.user_high:row.user_low)
+    .filter((id: string)=>ownFriendIds.has(id) && id!==user.id && id!==target.user_id).slice(0,100);
+  const ownRoomIds = new Set((ownRooms.data ?? []).map((row: Row)=>row.room_id));
+  const mutualRoomIds = (targetRooms.data ?? []).map((row: Row)=>row.room_id).filter((id:string)=>ownRoomIds.has(id)).slice(0,100);
+  const [friends, servers] = await Promise.all([
+    mutualFriendIds.length ? admin.from('profiles').select('unique_id,display_name').in('user_id',mutualFriendIds).is('deletion_requested_at',null).order('display_name') : {data:[],error:null},
+    mutualRoomIds.length ? admin.from('rooms').select('id,name').in('id',mutualRoomIds).eq('room_kind','community').is('deleted_at',null).is('archived_at',null).order('name') : {data:[],error:null},
+  ]);
+  if(friends.error || servers.error) throw new RequestError(503,'Could not load mutual connections.');
+  let linkedAccounts: string[] = [];
+  if(target.show_linked_accounts === true || target.user_id === user.id) {
+    const {data:identity,error:identityError}=await admin.auth.admin.getUserById(target.user_id);
+    if(!identityError && identity?.user?.identities?.some(item=>item.provider==='google')) linkedAccounts=['Google'];
+  }
+
   return {
     profile: {
       ...publicProfile(target),
+      presence: presence.data?.[0]?.status ?? 'offline',
+      mutual_friends: friends.data ?? [],
+      mutual_servers: servers.data ?? [],
+      social_links: target.social_links ?? [],
+      linked_accounts: linkedAccounts,
+      linked_accounts_private: target.show_linked_accounts !== true,
       aliases: (aliases ?? []).map((alias: Row) => ({
         display_name: alias.display_name,
         changed_at: alias.changed_at,
