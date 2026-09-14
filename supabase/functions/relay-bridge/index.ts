@@ -41,7 +41,7 @@ function responseHeaders(request: Request, extra: HeadersInit = {}) {
   const origin = allowedOrigin(request.headers.get('origin'));
   if (origin) {
     headers.set('Access-Control-Allow-Origin', origin);
-    headers.set('Access-Control-Allow-Headers', 'authorization, content-type');
+    headers.set('Access-Control-Allow-Headers', 'authorization, apikey, content-type, x-client-info');
     headers.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
   }
   return headers;

@@ -34,7 +34,7 @@
         <div class="legal-facts" aria-label="Privacy highlights">
             <div class="legal-fact"><strong>Account-based</strong><span>A Relay account is required to use rooms, friends, and chat.</span></div>
             <div class="legal-fact"><strong>Cloud history</strong><span>Messages and rooms are stored with the service, not as an offline chat cache.</span></div>
-            <div class="legal-fact"><strong>AI boundary</strong><span>No external AI provider is connected to Relay today.</span></div>
+            <div class="legal-fact"><strong>AI boundary</strong><span>Rooms with an OpenAI user send triggering messages to OpenAI for replies.</span></div>
         </div>
 
         <div class="legal-content">
@@ -78,7 +78,7 @@
 
             <section class="legal-section">
                 <h2>AI features today</h2>
-                <p>Relay’s Room Helper is a free, rule-based feature that can reply when a person explicitly mentions it in a room. Room hosts and moderators can add, pause, or remove AI users; changing those controls does not remove their earlier messages from room history. Relay does not currently send room history to an external AI provider or use an external AI model to generate summaries or replies.</p>
+                <p>Hosts and moderators can select a free rule-based helper or an OpenAI model for an AI user. OpenAI users send the triggering human message and the AI user's display name to OpenAI to generate a reply; they do not send live drafts, account credentials, or the rest of the channel history. Mentions-only, questions-and-mentions, and automatic human-message reply modes are available. AI users never trigger replies to each other. Replies remain in chat history, and Relay records model, token usage, and estimated cost for budget enforcement. Do not send sensitive information to an AI user. OpenAI's data policies also apply. The request disables optional API response storage; this is not a guarantee of zero provider retention.</p>
             </section>
 
             <section class="legal-section">

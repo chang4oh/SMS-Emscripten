@@ -1802,6 +1802,61 @@ async function publishAiUserTyping(roomId: string, channelId: string, job: Row, 
   await Promise.all([eventPublish, relayPublish]);
 }
 
+const PAID_AI_MODELS: Record<string, { input: number; output: number }> = {
+  'gpt-4.1-nano': { input: 0.10, output: 0.40 },
+  'gpt-4o-mini': { input: 0.15, output: 0.60 },
+};
+
+function aiModelChoice(value: unknown) {
+  const model = value === undefined ? 'gpt-4.1-nano' : String(value);
+  if (model !== 'deterministic-v1' && !Object.hasOwn(PAID_AI_MODELS, model)) {
+    throw new RequestError(400, 'Choose an available AI model.');
+  }
+  return model;
+}
+
+async function paidAiReply(job: Row, leaseToken: string) {
+  const model = aiModelChoice(job.ai_model);
+  const key = Deno.env.get('OPENAI_API_KEY');
+  if (!key) return 'AI replies are not configured yet. The site owner needs to add the server API key.';
+  const prompt = 'You are a friendly AI participant named ' + String(job.ai_display_name).slice(0,40)
+    + '. Reply briefly to this human message. Do not claim to be human or take administrative actions. '
+    + 'You can only see this message, not the rest of the channel. Keep the answer under 150 words.';
+  const messages = [{ role: 'system', content: prompt }, { role: 'user', content: String(job.trigger_body).slice(0,2000) }];
+  // UTF-8 bytes upper-bound text tokens; overhead fits well within this reserve.
+  // Max 12 KB input + 1,024 output tokens costs < $0.005 on either allowlisted model.
+  if (new TextEncoder().encode(JSON.stringify(messages)).length > 12000) throw new Error('AI input too large');
+  const { data: reserved, error } = await admin.rpc('reserve_ai_request', {
+    p_job_id: job.job_id, p_lease_token: leaseToken, p_model: model,
+  });
+  if (error) throw new Error('AI budget checks unavailable');
+  if (!reserved) return 'Paid AI replies are paused: the daily allowance is used, or this request was already attempted. No additional API request was sent.';
+  let input = 0, output = 0, cost = 0, outcome = 'failed';
+  try {
+    const response = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST', signal: AbortSignal.timeout(10000),
+      headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, messages, max_completion_tokens: 1024, store: false }),
+    });
+    if (!response.ok) throw new Error('AI provider request failed');
+    const result = await response.json();
+    input = Number(result.usage?.prompt_tokens) || 0;
+    output = Number(result.usage?.completion_tokens) || 0;
+    cost = (input * PAID_AI_MODELS[model].input + output * PAID_AI_MODELS[model].output) / 1000000;
+    const body = result.choices?.[0]?.message?.content;
+    if (typeof body !== 'string' || !body.trim()) throw new Error('Empty AI response');
+    outcome = 'generated';
+    return body.trim().slice(0,2000);
+  } catch {
+    return 'I could not get an AI reply this time. This paid request will not be retried automatically.';
+  } finally {
+    const { error: usageError } = await admin.rpc('record_ai_request', {
+      p_job_id: job.job_id, p_input: input, p_output: output, p_cost: cost, p_outcome: outcome,
+    });
+    if (usageError) console.error('AI usage recording failed; budget reservation retained');
+  }
+}
+
 async function processAiReplyJobs(roomId: string, triggerMessageId: string, channelId: string | null = null) {
   const replies: Row[] = [];
   const claimedJobs = new Set<string>();
@@ -1839,7 +1894,7 @@ async function processAiReplyJobs(roomId: string, triggerMessageId: string, chan
         // A short, consistent delay makes the indicator visible without
         // pretending that this deterministic helper is streaming a model.
         await delay(420);
-        const body = await deterministicRoomHelperReply({
+        const body = job.ai_provider === 'openai' ? await paidAiReply(job, leaseToken) : await deterministicRoomHelperReply({
           ...job,
           room_id: roomId,
           channel_id: sourceChannelId,
@@ -2275,6 +2330,7 @@ async function addAiUser(user: User, payload: Payload) {
   await requireManager(roomId, user);
   const displayName = normalizedText(payload.displayName, 'AI user name', 40);
   const requestedHandle = optionalAiHandle(payload.handle);
+  const model = aiModelChoice(payload.model);
   const responseMode = optionalAiResponseMode(payload.responseMode) ?? 'mention_only';
   let data: Row | null = null;
   for (let attempt = 0; attempt < 5; attempt += 1) {
@@ -2287,8 +2343,8 @@ async function addAiUser(user: User, payload: Payload) {
         handle,
         response_mode: responseMode,
         enabled: true,
-        provider: 'relay-rules',
-        model: 'deterministic-v1',
+        provider: model === 'deterministic-v1' ? 'relay-rules' : 'openai',
+        model,
         created_by: user.id,
       })
       .select(AI_USER_FIELDS)
@@ -2321,6 +2377,10 @@ async function updateAiUser(user: User, payload: Payload) {
   const enabled = optionalBoolean(payload.enabled, 'AI user enabled');
   const responseMode = optionalAiResponseMode(payload.responseMode);
   const changes: Row = {};
+  if (payload.model !== undefined) {
+    changes.model = aiModelChoice(payload.model);
+    changes.provider = changes.model === 'deterministic-v1' ? 'relay-rules' : 'openai';
+  }
   if (enabled !== undefined) {
     changes.enabled = enabled;
     changes.disabled_at = enabled ? null : new Date().toISOString();
@@ -2640,6 +2700,26 @@ async function heartbeat(user: User, payload: Payload) {
   return { ok: true, at: timestamp };
 }
 
+async function memberPresence(user: User, payload: Payload) {
+  const profile = await profileFor(user.id);
+  if (payload.status !== undefined) {
+    if (!['online','busy','dnd','offline'].includes(String(payload.status))) throw new RequestError(400, 'Choose a presence status.');
+    const { error } = await admin.rpc('set_member_presence', { p_user_id: user.id, p_status: payload.status });
+    if (error) throw new RequestError(503, 'Could not save your status.');
+  }
+  const ids = Array.isArray(payload.uniqueIds) ? payload.uniqueIds.filter(id => typeof id === 'string' && UNIQUE_ID_PATTERN.test(id)).slice(0,99) : [];
+  const { data, error } = await admin.rpc('get_member_presence', { p_unique_ids: [profile.unique_id, ...ids] });
+  if (error) throw new RequestError(503, 'Could not load presence.');
+  return { members: data ?? [] };
+}
+
+async function findPerson(user: User, payload: Payload) {
+  await requireRegistered(user);
+  const profile = await profileForFriendIdentifier(payload.identifier);
+  if (!profile || profile.user_id === user.id) return { person: null };
+  return { person: { unique_id: profile.unique_id, display_name: profile.display_name } };
+}
+
 async function platformMetrics(user: User) {
   const role = await requirePlatformAdmin(user);
 
@@ -2886,6 +2966,10 @@ Deno.serve(async (request) => {
         return json(request, await removeAiUser(user, payload));
       case 'list_friends':
         return json(request, await listFriends(user));
+      case 'find_person':
+        return json(request, await findPerson(user, payload));
+      case 'member_presence':
+        return json(request, await memberPresence(user, payload));
       case 'request_friend':
         return json(request, await requestFriend(user, payload));
       case 'accept_friend':

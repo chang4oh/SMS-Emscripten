@@ -194,6 +194,16 @@ kbd { border: 1px solid rgba(211, 220, 255, .17); border-radius: 4px; padding: 1
 .profile-summary-copy strong { font-size: .77rem; }
 .profile-summary-copy small { color: var(--relay-faint); font-size: .66rem; }
 .presence-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--relay-teal); box-shadow: 0 0 0 2px #171a23; }
+[data-presence-id] { position: relative; }
+[data-presence-id]::after { content: ''; position: absolute; width: 9px; height: 9px; right: 0; bottom: 0; border: 2px solid var(--relay-rail); border-radius: 50%; background: var(--presence-color, #80848e); }
+[data-presence='online'] { --presence-color: #23a55a; }
+[data-presence='busy'] { --presence-color: #f0b232; }
+[data-presence='dnd'] { --presence-color: #f23f43; }
+[data-presence='offline'] { --presence-color: #80848e; }
+.presence-dot[data-presence] { background: var(--presence-color); cursor: pointer; }
+.image-upload-controls input[hidden] { display: none; }
+.presence-toggle { background: transparent; border: 0; padding: 12px; flex: 0 0 auto; border-radius: 50%; }
+.presence-toggle .presence-dot { width: 12px; height: 12px; }
 
 .relay-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--relay-panel); overflow: hidden; }
 .relay-header { min-height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 20px; box-sizing: border-box; padding: 0 22px; border-bottom: 1px solid var(--relay-line); background: rgba(25, 28, 38, .9); }

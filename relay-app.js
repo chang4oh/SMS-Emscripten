@@ -30,7 +30,7 @@
         editMessageDialog: byId('edit-message-dialog'), editMessageForm: byId('edit-message-form'), editMessageBody: byId('edit-message-body'), editMessageError: byId('edit-message-error'), saveEditMessage: byId('save-edit-message-dialog'),
         reactionDialog: byId('reaction-dialog'), reactionOptions: byId('reaction-options'), reactionError: byId('reaction-error'),
         commandDialog: byId('command-dialog'), commandInput: byId('command-input'), commandResults: byId('command-results'),
-        settingsDialog: byId('settings-dialog'), settingsForm: byId('settings-form'), settingsPermissionNote: byId('settings-permission-note'), settingsRoomName: byId('settings-room-name'), settingsRoomAccess: byId('settings-room-access'), settingsPasswordWrap: byId('settings-password-wrap'), settingsRoomPassword: byId('settings-room-password'), settingsRoomColors: byId('settings-room-colors'), settingsRoomAssistant: byId('settings-room-assistant'), settingsRoomAiUser: byId('settings-room-ai-user'), settingsTypingPreview: byId('settings-typing-preview'), settingsError: byId('settings-dialog-error'), saveSettings: byId('save-settings-dialog'), aiUserManagement: byId('ai-user-management'), aiUserList: byId('ai-user-list'), aiUserDisplayName: byId('ai-user-display-name'), aiUserHandle: byId('ai-user-handle'), aiUserResponseMode: byId('ai-user-response-mode'), addAiUser: byId('add-ai-user'), connectedAppManagement: byId('connected-app-management'), connectedAppName: byId('connected-app-name'), connectedAppScope: byId('connected-app-scope'), connectedAppMessages: byId('connected-app-messages'), connectedAppMembers: byId('connected-app-members'), connectedAppTyping: byId('connected-app-typing'), connectedAppDrafts: byId('connected-app-drafts'), connectedAppAiReplies: byId('connected-app-ai-replies'), connectedAppCreate: byId('connected-app-create'), connectedAppList: byId('connected-app-list'), roomSafetyManagement: byId('room-safety-management'), roomBanList: byId('room-ban-list'), roomActivityManagement: byId('room-activity-management'), roomActivityList: byId('room-activity-list'), leaveRoomPanel: byId('leave-room-panel'), hostDeleteRoomPanel: byId('host-delete-room-panel'), platformCloseRoomPanel: byId('platform-close-room-panel'), platformCloseReason: byId('platform-close-reason'),
+        settingsDialog: byId('settings-dialog'), settingsForm: byId('settings-form'), settingsPermissionNote: byId('settings-permission-note'), settingsRoomName: byId('settings-room-name'), settingsRoomAccess: byId('settings-room-access'), settingsPasswordWrap: byId('settings-password-wrap'), settingsRoomPassword: byId('settings-room-password'), settingsRoomColors: byId('settings-room-colors'), settingsRoomAssistant: byId('settings-room-assistant'), settingsRoomAiUser: byId('settings-room-ai-user'), settingsTypingPreview: byId('settings-typing-preview'), settingsError: byId('settings-dialog-error'), saveSettings: byId('save-settings-dialog'), aiUserManagement: byId('ai-user-management'), aiUserList: byId('ai-user-list'), aiUserDisplayName: byId('ai-user-display-name'), aiUserModel: byId('ai-user-model'), aiUserResponseMode: byId('ai-user-response-mode'), addAiUser: byId('add-ai-user'), connectedAppManagement: byId('connected-app-management'), connectedAppName: byId('connected-app-name'), connectedAppScope: byId('connected-app-scope'), connectedAppMessages: byId('connected-app-messages'), connectedAppMembers: byId('connected-app-members'), connectedAppTyping: byId('connected-app-typing'), connectedAppDrafts: byId('connected-app-drafts'), connectedAppAiReplies: byId('connected-app-ai-replies'), connectedAppCreate: byId('connected-app-create'), connectedAppList: byId('connected-app-list'), roomSafetyManagement: byId('room-safety-management'), roomBanList: byId('room-ban-list'), roomActivityManagement: byId('room-activity-management'), roomActivityList: byId('room-activity-list'), leaveRoomPanel: byId('leave-room-panel'), hostDeleteRoomPanel: byId('host-delete-room-panel'), platformCloseRoomPanel: byId('platform-close-room-panel'), platformCloseReason: byId('platform-close-reason'),
         metricsDialog: byId('metrics-dialog'), metricsGrid: byId('metrics-grid'), guideDialog: byId('guide-dialog'), guideContent: byId('guide-content')
     };
 
@@ -125,8 +125,13 @@
     }
 
     function attachImage(node, target) {
+        if (target.kind === 'profile' && target.uniqueId) {
+            node.dataset.presenceId = target.uniqueId;
+            node.dataset.presence = memberStatuses.get(target.uniqueId) || 'offline';
+        }
         if (!state.cloud || !state.auth.userId || (target.kind === 'profile' && !target.uniqueId)) return node;
         const key = JSON.stringify(target);
+        node.dataset.imageTarget = key;
         let cached = state.imageRequests.get(key);
         if (!cached || cached.expires < Date.now()) {
             cached = { expires: Date.now() + 50000, promise: state.cloud.request('read_image', target).catch(() => ({ url: null })) };
@@ -134,23 +139,87 @@
         }
         const account = state.auth.userId;
         cached.promise.then(({ url }) => {
-            if (!url || state.auth.userId !== account || state.imageRequests.get(key) !== cached) return;
+            if (state.auth.userId !== account || state.imageRequests.get(key) !== cached || node.dataset.imageTarget !== key) return;
+            if (!url) {
+                if (node.querySelector('img')) node.textContent = node.dataset.imageFallback || '?';
+                return;
+            }
+            if (node.querySelector('img')?.getAttribute('src') === url) return;
             const img = element('img', { className: 'uploaded-image', alt: '', src: url });
             img.addEventListener('load', () => {
-                if (state.auth.userId === account && state.imageRequests.get(key) === cached) node.replaceChildren(img);
+                if (state.auth.userId === account && state.imageRequests.get(key) === cached && node.dataset.imageTarget === key) node.replaceChildren(img);
             });
         });
         return node;
     }
 
+    function refreshProfileAvatar(node, profile) {
+        const target = { kind: 'profile', uniqueId: profile?.uniqueId };
+        node.dataset.imageFallback = initials(profile?.displayName);
+        if (node.dataset.imageTarget !== JSON.stringify(target) || !node.querySelector('img')) {
+            node.textContent = node.dataset.imageFallback;
+        }
+        attachImage(node, target);
+    }
+
+    const memberStatuses = new Map();
+    let presenceRefreshAt = 0;
+    let presenceRequest = null;
+    function paintPresence() {
+        for (const node of document.querySelectorAll('[data-presence-id]')) {
+            node.dataset.presence = navigator.onLine ? memberStatuses.get(node.dataset.presenceId) || 'offline' : 'offline';
+        }
+        for (const dot of document.querySelectorAll('.presence-dot')) {
+            dot.dataset.presence = navigator.onLine ? memberStatuses.get(state.profile?.uniqueId) || 'offline' : 'offline';
+            dot.setAttribute('aria-label', 'Change status: ' + dot.dataset.presence);
+        }
+        const toggle = byId('presence-toggle');
+        if (toggle) toggle.setAttribute('aria-label', 'Change status: ' + (navigator.onLine ? memberStatuses.get(state.profile?.uniqueId) || 'offline' : 'offline'));
+    }
+    async function refreshPresence(force = false) {
+        if (!state.cloud || !state.auth.userId || presenceRequest || (!force && Date.now() < presenceRefreshAt)) return;
+        const account = state.auth.userId;
+        presenceRefreshAt = Date.now() + 15000;
+        presenceRequest = state.cloud.request('member_presence', {
+            uniqueIds: Array.from(new Set(Array.from(document.querySelectorAll('[data-presence-id]'), node => node.dataset.presenceId))).slice(0,99)
+        });
+        try {
+            const result = await presenceRequest;
+            if (state.auth.userId !== account) return;
+            memberStatuses.clear();
+            for (const member of result.members || []) memberStatuses.set(member.unique_id, member.status);
+        } catch { memberStatuses.clear(); }
+        finally { presenceRequest = null; paintPresence(); }
+    }
+    function openPresenceMenu(event) {
+        event.preventDefault(); event.stopPropagation();
+        const dialog = element('dialog', { className: 'relay-modal', ariaLabel: 'Your status' });
+        dialog.append(element('h2', { text: 'Your status' }));
+        for (const [status,label] of [['online','Online'],['busy','Busy'],['dnd','Do not disturb'],['offline','Offline']]) {
+            dialog.append(button(label, 'button secondary', async () => {
+                try {
+                    await state.cloud.request('member_presence', { status });
+                    await refreshPresence(true);
+                    dialog.close();
+                } catch (error) { setStatus(errorMessage(error)); }
+            }, { 'data-presence': status }));
+        }
+        dialog.append(element('p', { className: 'field-help', text: 'Disconnected users appear offline after the connection timeout. Do not disturb is a visible status, not a notification setting.' }), button('Close','button secondary',()=>dialog.close()));
+        dialog.addEventListener('close', () => dialog.remove());
+        document.body.append(dialog); dialog.showModal();
+    }
+
     function imageControls(target, onSaved) {
         const controls = element('div', { className: 'image-upload-controls' });
         const input = element('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', ariaLabel: 'Upload ' + target.kind + ' image' });
+        input.hidden = true;
+        const upload = button('Upload image', 'small-button', () => input.click());
         const status = element('span', { role: 'status', className: 'field-help' });
         input.addEventListener('change', async () => {
             const file = input.files?.[0];
             if (!file) return;
             input.disabled = true;
+            upload.disabled = true;
             status.textContent = 'Preparing image…';
             try {
                 if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) throw new Error('Choose a PNG, JPEG, or WebP image under 5 MB.');
@@ -167,9 +236,9 @@
                 status.textContent = 'Image saved.';
                 onSaved();
             } catch (error) { status.textContent = errorMessage(error); }
-            finally { input.disabled = false; input.value = ''; }
+            finally { input.disabled = false; upload.disabled = false; input.value = ''; }
         });
-        controls.append(input, button('Remove image', 'small-button', async () => {
+        controls.append(input, upload, button('Remove image', 'small-button', async () => {
             try {
                 await state.cloud.request('remove_image', target);
                 state.imageRequests.clear();
@@ -472,7 +541,7 @@
             aiUserEnabled: true,
             allowAuthorColors: true,
             // The retired room-wide switch stays off. Draft sharing now requires
-            // a sender's per-chat opt-in or explicitly scoped Connected Apps.
+            // a sender's per-chat opt-in or explicitly scoped Plugins.
             typingPreviewEnabled: false,
             memberRole: remote.member_role ?? 'member',
             capabilities: remote.capabilities ?? {},
@@ -677,11 +746,11 @@
     }
 
     function renderSidebar() {
+        void refreshPresence();
         const profile = state.profile;
         dom.profileName.textContent = profile?.displayName ?? 'Relay member';
         dom.profileUniqueId.textContent = profile?.uniqueId ?? '—';
-        dom.profileAvatar.textContent = initials(profile?.displayName);
-        attachImage(dom.profileAvatar, { kind: 'profile', uniqueId: profile?.uniqueId });
+        refreshProfileAvatar(dom.profileAvatar, profile);
         dom.railProfileInitials.textContent = initials(profile?.displayName);
         const pending = hasPendingFriends();
         const unread = unreadMessageCount();
@@ -752,7 +821,7 @@
         control.append(icon, element('span', { className: 'room-name', text: room.name }));
         if (room.accessMode === 'private' && room.kind !== 'direct') control.append(element('span', { className: 'room-lock', text: '◈', title: 'Private room', 'aria-hidden': 'true' }));
         if (room.kind === 'community' && roomAppInstallations(room).some((installation) => installation.status === 'active')) {
-            control.append(element('span', { className: 'connected-app-marker', text: '↗', title: 'Connected App active', 'aria-hidden': 'true' }));
+            control.append(element('span', { className: 'connected-app-marker', text: '↗', title: 'Plugin active', 'aria-hidden': 'true' }));
         }
         if (unread) control.append(element('b', { className: 'room-unread', text: unread > 99 ? '99+' : String(unread), 'aria-hidden': 'true' }));
         const row = element('div', { className: 'conversation-row' });
@@ -780,7 +849,7 @@
             onClick: () => void selectChannel(room.id, channel.id)
         });
         if (activeRoomAppInstallations(room, channel).length) {
-            control.append(element('span', { className: 'connected-app-marker', text: '↗', title: 'Connected App active', 'aria-hidden': 'true' }));
+            control.append(element('span', { className: 'connected-app-marker', text: '↗', title: 'Plugin active', 'aria-hidden': 'true' }));
         }
         row.append(control);
         if (unread) row.append(element('b', { className: 'room-unread channel-unread', text: unread > 99 ? '99+' : String(unread), 'aria-hidden': 'true' }));
@@ -1113,7 +1182,7 @@
         const page = element('section', { className: 'relay-page' });
         page.append(element('h2', { text: 'Friends' }), element('p', { className: 'relay-page-lede', text: 'Add someone by their unique display name or Unique ID. Each person chooses whether to accept a request.' }));
         const toolbar = element('div', { className: 'relay-page-toolbar' });
-        const input = element('input', { placeholder: 'Display name or Unique ID', ariaLabel: 'Friend display name or Unique ID', value: '' });
+        const input = element('input', { type: 'search', placeholder: 'Display name or Unique ID', ariaLabel: 'Find friends or people by display name or Unique ID', value: state.friendsView.query });
         const submit = async () => {
             if (add.disabled) return;
             add.disabled = true;
@@ -1140,17 +1209,39 @@
                 updateList();
             }, { 'aria-pressed': String(state.friendsView.filter === filter), 'data-filter': filter }));
         }
-        const search = element('input', { type: 'search', placeholder: 'Search this list', ariaLabel: 'Search friends and requests', value: state.friendsView.query });
+        let foundPerson = null;
+        let lookupTimer = null;
         const list = element('div', { className: 'content-list' });
         const updateList = () => {
             const friends = filterFriends(state.friends, state.friendsView.filter, state.friendsView.query);
             list.replaceChildren();
             if (!friends.length) list.append(emptyState('♧', state.friendsView.query ? 'No matches' : state.friendsView.filter === 'pending' ? 'No pending requests' : 'No friends yet', 'Search by display name or Unique ID. Use Add friend to send a new request.'));
             for (const friend of friends) list.append(friendRow(friend));
+            if (foundPerson && !state.friends.some(friend => friend.unique_id === foundPerson.unique_id)) {
+                if (!friends.length) list.replaceChildren();
+                const row = element('article', { className: 'content-row' });
+                row.append(attachImage(element('span', { className: 'content-row-avatar', text: initials(foundPerson.display_name) }), { kind:'profile', uniqueId:foundPerson.unique_id }));
+                row.append(element('strong', { text: foundPerson.display_name }), element('small', { text: foundPerson.unique_id }));
+                const person = foundPerson;
+                row.append(button('Add friend','small-button',()=>void requestFriend(person.unique_id)), button('Message','small-button',()=>void startDirect(person)));
+                list.append(row);
+            }
         };
-        search.addEventListener('input', () => { state.friendsView.query = search.value; updateList(); });
+        input.addEventListener('input', () => {
+            state.friendsView.query = input.value; foundPerson = null; updateList();
+            clearTimeout(lookupTimer);
+            const query = normalizeText(input.value);
+            if (!query) return;
+            lookupTimer = setTimeout(async () => {
+                try {
+                    const result = await state.cloud.request('find_person', { identifier: query });
+                    if (!input.isConnected || normalizeText(input.value) !== query) return;
+                    foundPerson = result.person; updateList(); void refreshPresence(true);
+                } catch { /* Local friend filtering remains available. */ }
+            }, 350);
+        });
         updateList();
-        page.append(filters, search, list);
+        page.append(filters, list);
         dom.view.append(page);
     }
 
@@ -1640,7 +1731,7 @@
             displayName = normalizeText(payload.display_name).slice(0, 80);
             if (!actorId || !displayName) return;
             entryKey = 'app:' + actorId;
-            sourceAppName = 'connected app';
+            sourceAppName = 'plugin';
         } else {
             return;
         }
@@ -2051,7 +2142,7 @@
             showApp();
             await Promise.all([loadFriends(true), loadInbox(true), loadServiceStatus(true)]);
             renderAll();
-            // Show Connected App markers for every community, not only the
+            // Show Plugin markers for every community, not only the
             // first room the member opens. This is deliberately background
             // work so the signed-in transition remains immediate.
             void loadAllRoomAppConnections();
@@ -2072,6 +2163,7 @@
         stopHeartbeat();
         const ping = async () => {
             await state.cloud?.heartbeat().catch(() => {});
+            await refreshPresence(true);
             await loadInbox(true);
             if (!state.auth.userId) return;
             const room = activeRoom();
@@ -2655,8 +2747,8 @@
             dom.connectedAppList.append(element('p', {
                 className: 'field-help',
                 text: canManage
-                    ? 'No Connected Apps are installed in this server.'
-                    : 'No Connected Apps are active in this server.'
+                    ? 'No Plugins are installed in this server.'
+                    : 'No Plugins are active in this server.'
             }));
             return;
         }
@@ -2666,7 +2758,7 @@
             const row = element('article', { className: 'connected-app-row' });
             const copy = element('div', { className: 'person-row-copy' });
             copy.append(
-                element('strong', { text: installation.app_name ?? 'Connected App' }),
+                element('strong', { text: installation.app_name ?? 'Plugin' }),
                 element('small', { text: connectedAppScopeCopy(installation) + ' · ' + connectedAppDurationCopy(installation) })
             );
             const chips = element('div');
@@ -2724,7 +2816,7 @@
         // a fresh least-privilege form. A previous app's consent must never
         // silently carry into a new pairing.
         dom.connectedAppName.value = '';
-        dom.connectedAppScope.value = 'channel';
+        dom.connectedAppScope.value = 'community';
         dom.connectedAppMessages.checked = true;
         dom.connectedAppMembers.checked = true;
         dom.connectedAppTyping.checked = true;
@@ -2737,7 +2829,7 @@
         const channel = activeChannel(room);
         if (!room || room.kind !== 'community' || !roomCapabilities(room).can_edit_room) return;
         const appName = normalizeText(dom.connectedAppName.value);
-        if (!appName) { dom.settingsError.textContent = 'Give the Connected App a name first.'; return; }
+        if (!appName) { dom.settingsError.textContent = 'Give the Plugin a name first.'; return; }
         const accessMode = dom.connectedAppScope.value === 'community' ? 'community' : 'channels';
         if (accessMode === 'channels' && !channel?.id) {
             dom.settingsError.textContent = 'Open a text channel before connecting an app to it.';
@@ -2760,7 +2852,7 @@
             if (!dom.appPairingDialog.open) dom.appPairingDialog.showModal();
             resetConnectedAppForm();
             await loadRoomAppConnections(room, true);
-            setStatus('One-time Connected App pairing code created.');
+            setStatus('One-time Plugin pairing code created.');
         } catch (error) {
             dom.settingsError.textContent = errorMessage(error);
         } finally {
@@ -2770,12 +2862,12 @@
 
     async function revokeRoomAppInstallation(room, installation) {
         const installationId = typeof installation?.installation_id === 'string' ? installation.installation_id : '';
-        const name = installation?.app_name ?? 'this Connected App';
+        const name = installation?.app_name ?? 'this Plugin';
         if (!installationId || !window.confirm('Disconnect ' + name + '? It will lose access immediately.')) return;
         try {
             await state.cloud.revokeRelayConnectInstallation(installationId);
             await loadRoomAppConnections(room, true);
-            setStatus('Connected App disconnected.');
+            setStatus('Plugin disconnected.');
         } catch (error) {
             dom.settingsError.textContent = errorMessage(error);
         }
@@ -3323,6 +3415,19 @@
                 element('small', { text: '@' + (aiUser.handle ?? 'relay_ai') + ' · ' + (aiUser.enabled ? 'active' : 'paused') + ' · ' + aiResponseModeCopy(responseMode) })
             );
             const actions = element('div', { className: 'content-row-actions' });
+            const modelSelect = dom.aiUserModel.cloneNode(true);
+            modelSelect.removeAttribute('id');
+            modelSelect.value = aiUser.model || 'deterministic-v1';
+            modelSelect.addEventListener('change', async () => {
+                modelSelect.disabled = true;
+                try {
+                    await state.cloud.updateAiUser({ roomId: room.remoteId, aiUserId: aiUser.id, model: modelSelect.value });
+                    await loadAiUsers(room);
+                } catch (error) { dom.settingsError.textContent = errorMessage(error); }
+                finally { modelSelect.disabled = false; }
+            });
+            copy.append(element('small', { text: modelSelect.selectedOptions[0]?.textContent || aiUser.model }));
+            actions.append(modelSelect);
             actions.append(aiResponseModeSelect(responseMode, (nextMode) => void setAiUserResponseMode(room, aiUser, nextMode)));
             actions.append(button(aiUser.enabled ? 'Pause' : 'Enable', 'small-button', () => void setAiUserEnabled(room, aiUser, !aiUser.enabled)));
             actions.append(button('Remove', 'small-button danger', () => void removeAiUser(room, aiUser)));
@@ -3352,13 +3457,12 @@
             await state.cloud.addAiUser({
                 roomId: room.remoteId,
                 displayName,
-                handle: normalizeText(dom.aiUserHandle.value) || undefined,
+                model: dom.aiUserModel.value,
                 responseMode: dom.aiUserResponseMode.value
             });
             room.aiUserEnabled = true;
             dom.settingsRoomAiUser.checked = true;
             dom.aiUserDisplayName.value = '';
-            dom.aiUserHandle.value = '';
             await loadAiUsers(room);
             setStatus('AI user added. Existing chat history stays unchanged.');
         } catch (error) { dom.settingsError.textContent = errorMessage(error); }
@@ -3832,6 +3936,17 @@
         byId('join-room-button').addEventListener('click', () => openRoomDialog('join'));
         byId('new-direct-button').addEventListener('click', openDirectDialog);
         byId('nav-profile').addEventListener('click', openProfileDialog);
+        byId('presence-toggle').addEventListener('click', openPresenceMenu);
+        const presenceDot = document.querySelector('.presence-dot');
+        presenceDot.removeAttribute('aria-hidden');
+        presenceDot.setAttribute('role','button');
+        presenceDot.tabIndex = 0;
+        presenceDot.addEventListener('click', openPresenceMenu);
+        presenceDot.addEventListener('keydown', event => {
+            if (event.key === 'Enter' || event.key === ' ') openPresenceMenu(event);
+        });
+        window.addEventListener('offline', paintPresence);
+        window.addEventListener('online', () => void refreshPresence(true));
         byId('profile-button').addEventListener('click', openProfileDialog);
         byId('connection-button').addEventListener('click', () => setStatus('Relay is connected to your signed-in cloud account.'));
         dom.adminMetricsButton.addEventListener('click', () => void openMetrics());
@@ -3888,8 +4003,15 @@
         dom.settingsForm.addEventListener('submit', (event) => { event.preventDefault(); void saveRoomSettings(); });
         byId('close-settings-dialog').addEventListener('click', () => dom.settingsDialog.close());
         byId('cancel-settings-dialog').addEventListener('click', () => dom.settingsDialog.close());
+        dom.settingsDialog.addEventListener('click', (event) => {
+            if (event.target !== dom.settingsDialog) return;
+            const rect = dom.settingsDialog.getBoundingClientRect();
+            if (event.clientX >= rect.left && event.clientX <= rect.right
+                && event.clientY >= rect.top && event.clientY <= rect.bottom) return;
+            dom.settingsDialog.close();
+        });
         dom.addAiUser.addEventListener('click', () => void addAiUser());
-        for (const input of [dom.aiUserDisplayName, dom.aiUserHandle]) {
+        for (const input of [dom.aiUserDisplayName]) {
             input.addEventListener('keydown', (event) => {
                 if (event.key === 'Enter') { event.preventDefault(); void addAiUser(); }
             });
