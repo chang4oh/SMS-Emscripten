@@ -681,6 +681,8 @@ kbd { border: 1px solid rgba(211, 220, 255, .17); border-radius: 4px; padding: 1
 .profile-avatar, .profile-avatar.large, .content-row-avatar,
 .person-row .content-row-avatar, .direct-picker-row .content-row-avatar,
 .message-avatar { border-radius: 50%; overflow: hidden; }
+[data-presence-id] { overflow: visible; }
+[data-presence-id] > .uploaded-image { border-radius: inherit; display: block; }
 .message-meta { align-items: center; min-height: 30px; }
 .message-meta .message-menu { position: relative; margin: 0 0 0 3px; flex: 0 0 auto; }
 .message-menu > summary { min-height: 28px; width: 30px; line-height: 1; opacity: .55; }

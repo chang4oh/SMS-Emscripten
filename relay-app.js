@@ -3267,8 +3267,7 @@
             state.profile = mapProfile(result.profile ?? result);
             await state.store.saveProfile(state.profile);
             renderAll();
-            dom.profileDialogAvatar.textContent = initials(state.profile.displayName);
-            attachImage(dom.profileDialogAvatar, { kind: 'profile', uniqueId: state.profile.uniqueId });
+            refreshProfileAvatar(dom.profileDialogAvatar, state.profile);
             dom.profileDialogCurrentName.textContent = state.profile.displayName;
             dom.profileDialogCurrentId.textContent = state.profile.uniqueId;
             dom.profileError.textContent = 'Saved.';
@@ -4015,7 +4014,7 @@
         });
         window.addEventListener('offline', paintPresence);
         window.addEventListener('online', () => void refreshPresence(true));
-        byId('profile-button').addEventListener('click', openProfileDialog);
+        byId('profile-button').addEventListener('click', () => void openPublicProfile(state.profile?.uniqueId));
         byId('connection-button').addEventListener('click', () => setStatus('Relay is connected to your signed-in cloud account.'));
         dom.adminMetricsButton.addEventListener('click', () => void openMetrics());
         dom.headerPeopleButton.addEventListener('click', () => { if (dom.people.hidden) void openPeople(); else closePeople(false); });
