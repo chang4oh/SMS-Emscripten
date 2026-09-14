@@ -134,11 +134,12 @@
         node.dataset.imageTarget = key;
         let cached = state.imageRequests.get(key);
         if (!cached || cached.expires < Date.now()) {
-            cached = { expires: Date.now() + 50000, promise: state.cloud.request('read_image', target).catch(() => ({ url: null })) };
+            cached = { expires: Date.now() + 50000, promise: state.cloud.request('read_image', target).catch(() => ({ unavailable: true })) };
             state.imageRequests.set(key, cached);
         }
         const account = state.auth.userId;
-        cached.promise.then(({ url }) => {
+        cached.promise.then(({ url, unavailable }) => {
+            if (unavailable) return; // A temporary network failure is not an image removal.
             if (state.auth.userId !== account || state.imageRequests.get(key) !== cached || node.dataset.imageTarget !== key) return;
             if (!url) {
                 if (node.querySelector('img')) node.textContent = node.dataset.imageFallback || '?';

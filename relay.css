@@ -371,9 +371,12 @@ kbd { border: 1px solid rgba(211, 220, 255, .17); border-radius: 4px; padding: 1
 .connected-app-chip { display: inline-flex; align-items: center; border: 1px solid rgba(81, 217, 181, .25); border-radius: 999px; margin: 3px 4px 0 0; padding: 2px 5px; color: #9bf1d5; background: rgba(81, 217, 181, .08); font-size: .58rem; font-weight: 800; letter-spacing: .03em; text-transform: uppercase; }
 .connected-app-marker { display: inline-grid; place-items: center; width: 14px; height: 14px; margin-left: 4px; border-radius: 50%; color: #9bf1d5; background: rgba(81, 217, 181, .16); font-size: .62rem; font-weight: 900; vertical-align: middle; }
 .ai-user-list { display: grid; gap: 5px; max-height: 180px; overflow: auto; }
-.ai-user-row { display: flex; align-items: center; gap: 8px; min-height: 37px; border-radius: 8px; padding: 4px 6px; background: rgba(255,255,255,.025); }
+.ai-user-row { display: flex; flex-direction: column; align-items: stretch; gap: 8px; min-height: 37px; border-radius: 8px; padding: 10px; background: rgba(255,255,255,.025); }
 .ai-user-row .person-row-copy { min-width: 0; }
-.ai-user-create { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(148px, .85fr) auto; gap: 7px; }
+.ai-user-create { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px; }
+.ai-user-create > input, .ai-user-create > #ai-user-model { grid-column: 1 / -1; width: 100%; }
+.ai-user-row .content-row-actions { flex-wrap: wrap; justify-content: flex-start; }
+.ai-user-row .content-row-actions > select:first-child { width: 100%; min-width: 0; }
 .ai-response-mode-select { min-height: 30px; max-width: 168px; border: 1px solid var(--relay-line-strong); border-radius: 8px; padding: 4px 7px; color: var(--relay-text); background: rgba(255,255,255,.035); font-size: .68rem; }
 .platform-admin-list { display: grid; gap: 4px; max-height: 180px; overflow: auto; }
 .platform-admin-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 37px; border-radius: 8px; padding: 4px 6px; background: rgba(255,255,255,.025); }

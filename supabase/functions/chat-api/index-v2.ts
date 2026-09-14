@@ -73,6 +73,8 @@ const CHANNEL_FIELDS = [
 
 const AI_USER_FIELDS = [
   'id',
+  'provider',
+  'model',
   'display_name',
   'handle',
   'response_mode',
