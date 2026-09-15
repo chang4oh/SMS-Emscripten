@@ -124,6 +124,22 @@
         return (words.slice(0, 2).map((word) => word[0]).join('') || '?').toLocaleUpperCase();
     }
 
+    let retainedImages = new Map();
+    function retainImagesDuringRender(roots, render) {
+        const previous = retainedImages;
+        retainedImages = new Map();
+        for (const root of roots) {
+            for (const avatar of root.querySelectorAll('[data-image-target]')) {
+                const img = avatar.querySelector('img');
+                if (!img) continue;
+                const key = avatar.dataset.imageTarget;
+                if (!retainedImages.has(key)) retainedImages.set(key, []);
+                retainedImages.get(key).push(img);
+            }
+        }
+        try { return render(); } finally { retainedImages = previous; }
+    }
+
     function attachImage(node, target) {
         if (target.kind === 'profile' && target.uniqueId) {
             node.dataset.presenceId = target.uniqueId;
@@ -132,6 +148,8 @@
         if (!state.cloud || !state.auth.userId || (target.kind === 'profile' && !target.uniqueId)) return node;
         const key = JSON.stringify(target);
         node.dataset.imageTarget = key;
+        const retained = retainedImages.get(key)?.shift();
+        if (retained) node.replaceChildren(retained);
         let cached = state.imageRequests.get(key);
         if (!cached || cached.expires < Date.now()) {
             cached = { expires: Date.now() + 50000, promise: state.cloud.request('read_image', target).catch(() => ({ unavailable: true })) };
@@ -189,7 +207,7 @@
             if (state.auth.userId !== account) return;
             memberStatuses.clear();
             for (const member of result.members || []) memberStatuses.set(member.unique_id, member.status);
-        } catch { memberStatuses.clear(); }
+        } catch { /* Keep the last confirmed statuses on transient lookup errors. */ }
         finally { presenceRequest = null; paintPresence(); }
     }
     function openPresenceMenu(event) {
@@ -748,6 +766,7 @@
         state.listMode = 'communities';
     }
 
+    let sidebarListSignature = null;
     function renderSidebar() {
         void refreshPresence();
         const profile = state.profile;
@@ -764,15 +783,28 @@
         dom.friendRequestBadge.textContent = String(pending);
         dom.adminMetricsButton.hidden = !state.isSiteAdmin;
 
-        dom.roomList.replaceChildren();
-        dom.directList.replaceChildren();
         const directRooms = state.rooms.filter((room) => room.kind === 'direct');
         const communityRooms = state.rooms.filter((room) => room.kind !== 'direct');
+        const listSignature = JSON.stringify([state.auth.userId, state.profile?.uniqueId,
+            state.route, state.activeRoomId, state.activeChannelId, state.isSiteAdmin,
+            state.rooms, [...state.inboxByChannel], [...state.roomAppConnectionsByRoom]]);
+        if (sidebarListSignature !== listSignature) {
+        retainImagesDuringRender([dom.roomList, dom.directList], () => {
+        dom.roomList.replaceChildren();
+        dom.directList.replaceChildren();
         for (const room of directRooms) dom.directList.append(roomButton(room, '•'));
         for (const room of communityRooms) {
             dom.roomList.append(roomButton(room, initials(room.name)));
             if (state.route === 'room' && room.id === state.activeRoomId) {
                 dom.roomList.append(renderCommunityChannels(room));
+            }
+        }
+        });
+        sidebarListSignature = listSignature;
+        } else {
+            // Refresh expiring image URLs without rebuilding the list or menus.
+            for (const avatar of dom.roomList.querySelectorAll('[data-image-target]')) {
+                attachImage(avatar, JSON.parse(avatar.dataset.imageTarget));
             }
         }
         dom.emptyDirectList.hidden = directRooms.length > 0;
@@ -1103,13 +1135,23 @@
             : activeApps.length + ' apps connected';
     }
 
+    let previousMessageGroups = new Map();
     function renderView(options = {}) {
+        previousMessageGroups = new Map(Array.from(dom.view.querySelectorAll('[data-message-group-key]'),
+            (node) => [node.dataset.messageGroupKey, node]));
+        // Message groups manage their own image retention; do not borrow an
+        // avatar from an unchanged group that will be reattached as-is.
+        for (const group of previousMessageGroups.values()) group.remove();
+        try {
+        retainImagesDuringRender([dom.view], () => {
         dom.view.replaceChildren();
         if (state.route === 'home') renderHomeView();
         else if (state.route === 'friends') renderFriendsView();
         else if (state.route === 'inbox') renderInboxView();
         else if (state.route === 'discover') renderDiscoverView();
         else if (state.route === 'room') renderRoomView(options.room);
+        });
+        } finally { previousMessageGroups = new Map(); }
     }
 
     function renderAll(options = {}) {
@@ -1468,7 +1510,13 @@
             welcome.append(element('h2', { text: welcomeTitle }), element('p', { text: welcomeCopy }));
             scroll.append(welcome);
         }
-        for (const group of groupConsecutiveMessages(messages)) scroll.append(renderMessageGroup(group[0], group));
+        for (const group of groupConsecutiveMessages(messages)) {
+            const groupKey = JSON.stringify([state.auth.userId, key, group[0].id]);
+            const signature = JSON.stringify([group, Boolean(channel?.archived), roomCapabilities(room),
+                state.profile?.uniqueId, group.map((message) => message.replyToMessageId
+                    ? messages.find((candidate) => candidate.id === message.replyToMessageId)?.authorDisplayName : null)]);
+            scroll.append(stableMessageGroup(groupKey, signature, group));
+        }
         if (channel?.archived) {
             chat.append(scroll, element('p', {
                 className: 'archived-channel-notice',
@@ -1485,6 +1533,15 @@
         return message.messageKind === 'user'
             && Boolean(state.profile?.uniqueId)
             && message.authorUniqueId === state.profile.uniqueId;
+    }
+
+    function stableMessageGroup(key, signature, messages) {
+        const previous = previousMessageGroups.get(key);
+        const node = previous?.dataset.messageGroupSignature === signature ? previous
+            : retainImagesDuringRender(previous ? [previous] : [], () => renderMessageGroup(messages[0], messages));
+        node.dataset.messageGroupKey = key;
+        node.dataset.messageGroupSignature = signature;
+        return node;
     }
 
     function canRemoveMessage(message) {
@@ -2377,14 +2434,24 @@
         setStatus('');
         renderAll({ room: { viewport: captureRoomViewport(room.id, channelId), scrollBehavior: 'preserve' } });
         try {
+            const current = () => token === state.roomLoadToken && state.route === 'room'
+                && state.activeRoomId === room.id && state.activeChannelId === channelId;
+            let bufferedEvents = [];
+            const metadata = Promise.all([
+                state.cloud.listRoomMembers(room.remoteId).catch(() => null),
+                room.kind === 'community'
+                    ? state.cloud.listChannels(room.remoteId, { includeArchived: true }).catch(() => null)
+                    : Promise.resolve(null)
+            ]);
             const subscribe = channelId && typeof state.cloud.subscribeToChannel === 'function'
                 ? state.cloud.subscribeToChannel.bind(state.cloud)
                 : state.cloud.subscribeToRoom.bind(state.cloud);
             const subscriptionArgs = channelId && typeof state.cloud.subscribeToChannel === 'function'
                 ? [room.remoteId, channelId]
                 : [room.remoteId];
-            await subscribe(...subscriptionArgs, (event) => {
-                if (state.route !== 'room' || state.activeRoomId !== room.id || state.activeChannelId !== channelId) return;
+            const connected = subscribe(...subscriptionArgs, (event) => {
+                if (!current()) return;
+                bufferedEvents?.push({ message: event });
                 const viewport = captureRoomViewport(room.id, channelId);
                 const incoming = mapMessage(event, channelId);
                 const wasKnown = Boolean(state.messagesByRoom.get(key)?.has(incoming.id));
@@ -2395,25 +2462,69 @@
                 }
                 if (event._relay_event_type === 'INSERT' && viewport?.nearBottom) scheduleChannelRead(room, channel);
             }, (event) => {
-                if (state.route !== 'room' || state.activeRoomId !== room.id || state.activeChannelId !== channelId) return;
+                if (!current()) return;
                 receiveTyping(room, channel, event);
             }, (event) => {
-                if (state.route !== 'room' || state.activeRoomId !== room.id || state.activeChannelId !== channelId) return;
+                if (!current()) return;
+                bufferedEvents?.push({ reaction: event });
                 const viewport = captureRoomViewport(room.id, channelId);
                 if (!applyReactionEvent(room.id, channelId, event)) return;
                 renderView({ room: { viewport, scrollBehavior: 'preserve' } });
             }, () => {
+                if (!current()) return;
                 const currentRoom = state.rooms.find((candidate) => candidate.id === room.id);
                 if (currentRoom?.kind === 'community') void refreshRoomChannels(currentRoom, { quiet: true });
+            }).then(() => true, (error) => {
+                if (current()) console.warn('Live updates are unavailable; saved history is still available.', error);
+                return false;
             });
-            const [result, membersResult, channelsResult] = await Promise.all([
-                state.cloud.listMessages(room.remoteId, null, channelId),
-                state.cloud.listRoomMembers(room.remoteId).catch(() => null),
-                room.kind === 'community'
-                    ? state.cloud.listChannels(room.remoteId, { includeArchived: true }).catch(() => null)
-                    : Promise.resolve(null)
-            ]);
-            if (token !== state.roomLoadToken || state.activeRoomId !== room.id || state.activeChannelId !== channelId) return;
+            const result = await state.cloud.listMessages(room.remoteId, null, channelId);
+            if (!current()) return;
+            const initialPage = Array.isArray(result?.messages) ? result.messages : [];
+            const replayEvents = () => {
+                for (const event of bufferedEvents ?? []) {
+                    if (event.message) mergeMessages(room.id, [event.message], false, channelId);
+                    else applyReactionEvent(room.id, channelId, event.reaction);
+                }
+            };
+            mergeMessages(room.id, initialPage, false, channelId);
+            replayEvents();
+            const history = createRoomHistoryState(result?.next_cursor ?? null, token);
+            history.loadedMessages = initialPage.length;
+            state.cursorsByRoom.set(key, history);
+            void state.store?.saveActiveRoom(room.id, channelId);
+            renderAll({ room: { scrollBehavior: 'bottom' } });
+            if (room.kind === 'community') void loadRoomAppConnections(room, true);
+            scheduleChannelRead(room, channel, 0);
+            if (history.next) queueRoomHistoryLoad(room, channel, token);
+            // Close the fetch/subscribe gap without delaying the first paint.
+            // Replay live edits/deletes/reactions after snapshots so stale HTTP
+            // responses cannot overwrite events received while fetching.
+            void connected.then(async (ready) => {
+                if (!ready || !current()) return;
+                const anchorIds = new Set(initialPage.map((message) => message.id));
+                let before = null;
+                const seen = new Set();
+                do {
+                    const page = await state.cloud.listMessages(room.remoteId, before, channelId);
+                    if (!current()) return;
+                    const viewport = captureRoomViewport(room.id, channelId);
+                    const rows = page?.messages ?? [];
+                    mergeMessages(room.id, rows, false, channelId);
+                    replayEvents();
+                    renderView({ room: { viewport, scrollBehavior: 'preserve' } });
+                    if (!anchorIds.size || rows.some((message) => anchorIds.has(message.id))) break;
+                    before = page?.next_cursor ?? null;
+                    const cursorKey = JSON.stringify(before);
+                    if (seen.has(cursorKey)) break;
+                    seen.add(cursorKey);
+                } while (before && current());
+            }).catch((error) => {
+                if (current()) console.warn('Conversation catch-up could not complete.', error);
+            }).finally(() => { bufferedEvents = null; });
+
+            const [membersResult, channelsResult] = await metadata;
+            if (!current()) return;
             if (channelsResult?.channels) {
                 const currentRoom = replaceRoomChannels(room.id, channelsResult.channels);
                 const refreshedChannel = currentRoom ? channelForRoom(currentRoom, channelId) : null;
@@ -2430,21 +2541,8 @@
                         .map((member) => [member.unique_id, member])
                 ));
             }
-            const initialPage = Array.isArray(result?.messages) ? result.messages : [];
-            mergeMessages(room.id, initialPage, false, channelId);
-            const history = createRoomHistoryState(result?.next_cursor ?? null, token);
-            history.loadedMessages = initialPage.length;
-            state.cursorsByRoom.set(key, history);
-            void state.store?.saveActiveRoom(room.id, channelId);
-            renderAll({ room: { scrollBehavior: 'bottom' } });
-            if (room.kind === 'community') void loadRoomAppConnections(room, true);
-            scheduleChannelRead(room, channel, 0);
-            if (history.next) {
-                setStatus('');
-                queueRoomHistoryLoad(room, channel, token);
-            } else {
-                setStatus('');
-            }
+            renderSidebar();
+            renderHeader();
         } catch (error) {
             if (!isCurrentRoomHistoryLoad(room, channel, token, pendingHistory)) return;
             pendingHistory.initialLoading = false;

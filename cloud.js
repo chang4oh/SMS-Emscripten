@@ -137,6 +137,7 @@
         #config;
         #client = null;
         #channel = null;
+        #subscriptionVersion = 0;
         #typingChannel = null;
         #typingScope = null;
         #authSubscription = null;
@@ -734,9 +735,8 @@
             try {
                 await this.#waitForChannel(channel, 'Live typing updates');
             } catch (error) {
-                if (this.#typingChannel === channel) this.#typingChannel = null;
-                if (this.#typingScope?.roomId === String(roomId)
-                    && this.#typingScope?.channelId === optionalChannelId(channelId)) {
+                if (this.#typingChannel === channel) {
+                    this.#typingChannel = null;
                     this.#typingScope = null;
                 }
                 await client.removeChannel(channel).catch(() => {});
@@ -778,7 +778,10 @@
         async #subscribeToScope(roomId, channelId, onMessage, onTyping, onReaction, onChannelLifecycle) {
             const client = this.#createClient();
             if (typeof onMessage !== 'function') throw new Error('A room message listener is required.');
-            await this.unsubscribe();
+            const closing = this.unsubscribe();
+            const version = this.#subscriptionVersion;
+            await closing;
+            if (version !== this.#subscriptionVersion) return;
             const messageTable = channelId ? 'channel_message_events' : 'message_events';
             const reactionTable = channelId ? 'channel_message_reaction_events' : 'message_reaction_events';
             const filter = channelId
@@ -833,13 +836,12 @@
                 await client.removeChannel(channel).catch(() => {});
                 throw error;
             }
-            try {
-                await this.#subscribeToTyping(roomId, channelId, onTyping, onChannelLifecycle);
-            } catch (error) {
+            if (this.#channel !== channel) return;
+            void this.#subscribeToTyping(roomId, channelId, onTyping, onChannelLifecycle).catch((error) => {
                 // Typing indicators are optional and should never block message
                 // history or live message delivery when Realtime is unavailable.
                 console.warn('Live typing is unavailable for this ' + (channelId ? 'channel' : 'room'), error);
-            }
+            });
         }
 
         async subscribeToRoom(roomId, onMessage, onTyping, onReaction, onChannelLifecycle) {
@@ -855,6 +857,7 @@
         }
 
         async unsubscribe() {
+            this.#subscriptionVersion += 1;
             if (!this.#client) return;
             const channels = [this.#channel, this.#typingChannel].filter(Boolean);
             this.#channel = null;
