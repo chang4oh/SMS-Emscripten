@@ -741,12 +741,14 @@
         search.className = 'sidebar-page-button';
         search.replaceChildren(element('span', { text: '⌕', 'aria-hidden': 'true' }), document.createTextNode('Search'));
         byId('sidebar-home').after(search);
+        search.after(byId('sidebar-friends'), byId('sidebar-inbox'), byId('sidebar-discover'));
         const join = byId('sidebar-discover');
         join.replaceChildren(element('span', { text: '◌', 'aria-hidden': 'true' }), document.createTextNode('Join'));
         dom.headerGuideButton.className = 'sidebar-page-button';
         dom.headerGuideButton.replaceChildren(element('span', { text: '✦', 'aria-hidden': 'true' }), document.createTextNode('Guide'));
         join.after(dom.headerGuideButton);
-        for (const id of ['sidebar-friends', 'sidebar-inbox', 'sidebar-discover', 'header-guide-button', 'header-search-button', 'connection-button', 'new-direct-button', 'create-room-button', 'join-room-button', 'mobile-rooms', 'mobile-friends', 'mobile-create']) {
+        for (const id of ['sidebar-friends', 'sidebar-inbox', 'sidebar-discover']) byId(id).hidden = false;
+        for (const id of ['header-guide-button', 'header-search-button', 'connection-button', 'new-direct-button', 'create-room-button', 'join-room-button', 'mobile-rooms', 'mobile-friends', 'mobile-create']) {
             byId(id).hidden = true;
         }
         byId('header-people-button').textContent = '👥';
@@ -761,6 +763,9 @@
         }
         nav.after(modes);
         const heading = dom.commandDialog.querySelector('.command-heading');
+        byId('command-title').textContent = 'Search';
+        dom.commandInput.placeholder = 'Search servers, channels, friends, or directs';
+        dom.commandInput.setAttribute('aria-label', 'Search servers, channels, friends, or directs');
         heading.append(button('×', 'bare-icon', () => dom.commandDialog.close(), { ariaLabel: 'Close search' }));
         byId('mobile-inbox').querySelector('small').textContent = 'Inbox';
         state.listMode = 'communities';
@@ -1167,18 +1172,15 @@
     function renderHomeView() {
         const page = element('section', { className: 'relay-page' });
         page.append(
-            element('h2', { text: 'A calmer place to keep the conversation moving.' }),
-            element('p', { className: 'relay-page-lede', text: 'Relay keeps public rooms discoverable, private rooms protected, and your account identity consistent across every device.' })
+            element('h2', { text: 'Home' }),
+            element('p', { className: 'relay-page-lede', text: 'Your conversations and account activity.' })
         );
         const hero = element('div', { className: 'home-hero' });
         const primary = element('article', { className: 'home-hero-card highlight' });
-        primary.append(element('span', { className: 'section-kicker', text: 'START HERE' }), element('h3', { text: 'Where would you like to go?' }), element('p', { text: 'Find your people, catch up on messages, or join a server.' }));
+        primary.append(element('h3', { text: 'Getting around' }), element('p', { text: 'Choose a conversation from the sidebar, or use Search to find a server or channel.' }));
         const actions = element('div', { className: 'home-actions' });
         actions.classList.add('home-destinations');
         actions.append(
-            button('Friends' + (hasPendingFriends() ? ' · ' + hasPendingFriends() + ' requests' : ''), 'button secondary', () => void selectRoute('friends')),
-            button('Inbox' + (unreadMessageCount() ? ' · ' + unreadMessageCount() + ' unread' : ''), 'button secondary', () => void selectRoute('inbox')),
-            button('Join', 'button primary', () => void selectRoute('discover')),
             button('Guide', 'button secondary', openGuide)
         );
         primary.append(actions);
@@ -1243,7 +1245,7 @@
         input.addEventListener('keydown', (event) => {
             if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); void submit(); }
         });
-        toolbar.append(input, add, messagePerson, button('Start chat', 'button secondary', openDirectDialog));
+        toolbar.append(input, add, messagePerson);
         page.append(toolbar);
         const filters = element('div', { className: 'page-list-filters', role: 'group', ariaLabel: 'Friend list filter' });
         for (const [filter, label] of [['accepted', 'All friends'], ['pending', 'Pending']]) {
@@ -1298,7 +1300,7 @@
         copy.append(element('strong', { text: friend.display_name ?? 'Relay member' }), element('small', { text: (friend.unique_id ?? '—') + ' · ' + stateLabel }));
         const actions = element('div', { className: 'content-row-actions' });
         if (friend.status === 'pending' && friend.direction === 'incoming') actions.append(button('Accept', 'small-button primary', () => void acceptFriend(friend.unique_id)));
-        if (friend.status === 'accepted') actions.append(button('Start chat', 'small-button', () => void startDirect(friend)));
+        if (friend.status === 'accepted') actions.append(button('Message', 'small-button', () => void startDirect(friend)));
         if (friend.unique_id) actions.append(button('Profile', 'small-button', () => void openPublicProfile(friend.unique_id)));
         actions.append(button(friend.status === 'pending' ? (friend.direction === 'incoming' ? 'Decline' : 'Cancel request') : 'Remove', 'small-button danger', () => void removeFriend(friend.unique_id)));
         row.append(copy, actions);
@@ -1488,11 +1490,10 @@
         }
         const messages = messagesFor(room.id, channelId);
         const historyState = roomHistoryPresentation(cursor, messages.length);
-        if (historyState !== 'ready') {
+        if (historyState === 'error' || (historyState === 'loading' && !messages.length)) {
             const notice = element('div', { className: 'room-history-notice', role: 'status' });
-            notice.append(element('p', { text: historyState === 'error'
-                ? 'Conversation could not be loaded. Your messages have not been removed.'
-                : messages.length ? 'Refreshing conversation…' : 'Loading conversation…' }));
+            if (historyState === 'error') notice.append(element('p', { text: 'Conversation could not be loaded. Your messages have not been removed.' }));
+            else notice.append(loadingPlaceholder('Loading conversation'));
             if (historyState === 'error') notice.append(button('Retry', 'small-button', () => void loadRoom(room, channel)));
             scroll.append(notice);
         }
@@ -1533,6 +1534,11 @@
         return message.messageKind === 'user'
             && Boolean(state.profile?.uniqueId)
             && message.authorUniqueId === state.profile.uniqueId;
+    }
+
+    function loadingPlaceholder(label) {
+        return element('span', { className: 'quiet-loading', role: 'status', ariaLabel: label },
+            [element('span', { text: '···', 'aria-hidden': 'true' })]);
     }
 
     function stableMessageGroup(key, signature, messages) {
@@ -1897,6 +1903,7 @@
         input.rows = 1;
         input.maxLength = 2000;
         input.value = state.draftsByRoom.get(key) ?? '';
+        const mentions = installMentionPicker(form, input, room);
         const replyId = state.repliesByRoom.get(key);
         if (replyId) {
             const target = messagesFor(room.id, channelId).find((message) => message.id === replyId);
@@ -1913,8 +1920,10 @@
             input.style.height = 'auto';
             input.style.height = Math.min(input.scrollHeight, 160) + 'px';
             queueTyping(room, channel, input.value);
+            mentions.refresh();
         });
         input.addEventListener('keydown', (event) => {
+            if (mentions.keydown(event)) return;
             if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); form.requestSubmit(); }
         });
         const send = button('Send', 'button primary', () => {});
@@ -1923,6 +1932,75 @@
         const bottom = element('div', { className: 'composer-bottom' }, [element('small', { text: 'Enter to send · Shift Enter for a new line' }), send]);
         form.append(input, bottom);
         return form;
+    }
+
+    function mentionQuery(value, caret) {
+        const before = String(value).slice(0, caret);
+        const match = before.match(/(?:^|\s)@([^@\n]{0,40})$/u);
+        return match ? { start: before.lastIndexOf('@'), end: caret, query: match[1].toLocaleLowerCase() } : null;
+    }
+
+    function mentionCandidates(aiUsers, members, query = '') {
+        const matches = (row) => (row.name + ' ' + row.handle).toLocaleLowerCase().includes(query.toLocaleLowerCase());
+        const ai = aiUsers.filter(row => row.enabled && row.handle).map(row => ({ name: row.display_name, handle: row.handle, kind: 'AI' }));
+        const people = members.filter(row => row.account_kind === 'registered' && row.unique_id)
+            .map(row => ({ name: row.display_name, handle: row.display_name, kind: 'Member', uniqueId: row.unique_id }));
+        return [...ai.filter(matches), ...people.filter(matches)];
+    }
+
+    function installMentionPicker(form, input, room) {
+        const list = element('div', { className: 'mention-picker', role: 'listbox', id: 'composer-mentions', ariaLabel: 'Mention a member', hidden: true });
+        form.append(list);
+        input.setAttribute('aria-controls', 'composer-mentions');
+        input.setAttribute('aria-autocomplete', 'list');
+        let choices = [], selected = 0, query = null, dismissed = false;
+        const close = () => { list.hidden = true; input.removeAttribute('aria-activedescendant'); };
+        const choose = (index) => {
+            if (!query || !choices[index]) return;
+            const inserted = '@' + choices[index].handle + ' ';
+            const next = input.value.slice(0, query.start) + inserted + input.value.slice(query.end);
+            if (next.length > input.maxLength) return;
+            input.value = next;
+            state.draftsByRoom.set(conversationKey(room.id, activeChannel(room)?.id ?? null), next);
+            close(); dismissed = true;
+            input.focus(); input.setSelectionRange(query.start + inserted.length, query.start + inserted.length);
+            queueTyping(room, activeChannel(room), next);
+        };
+        const paint = () => {
+            list.replaceChildren();
+            choices.forEach((choice, index) => {
+                const row = button(choice.name + ' · ' + choice.kind, 'mention-option', () => choose(index), {
+                    role: 'option', id: 'mention-option-' + index, 'aria-selected': String(index === selected), tabindex: '-1'
+                });
+                row.addEventListener('mousedown', event => event.preventDefault());
+                list.append(row);
+            });
+            list.hidden = !choices.length;
+            if (choices.length) {
+                input.setAttribute('aria-activedescendant', 'mention-option-' + selected);
+                list.children[selected]?.scrollIntoView({ block: 'nearest' });
+            } else input.removeAttribute('aria-activedescendant');
+        };
+        const refresh = () => {
+            dismissed = false;
+            query = mentionQuery(input.value, input.selectionStart);
+            if (!query) { close(); return; }
+            choices = mentionCandidates(state.aiUsersByRoom.get(room.id) ?? [],
+                Array.from(state.memberDirectoryByRoom.get(room.id)?.values() ?? []), query.query);
+            selected = 0; paint();
+        };
+        input.addEventListener('click', refresh);
+        input.addEventListener('blur', () => { window.setTimeout(() => { if (!form.contains(document.activeElement)) close(); }, 0); });
+        form.addEventListener('mention-roster-updated', () => { if (!dismissed && document.activeElement === input) refresh(); });
+        return { refresh, keydown(event) {
+            if (event.isComposing || list.hidden) return false;
+            if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); dismissed = true; close(); return true; }
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault(); selected = (selected + (event.key === 'ArrowDown' ? 1 : choices.length - 1)) % choices.length; paint(); return true;
+            }
+            if ((event.key === 'Enter' && !event.shiftKey) || event.key === 'Tab') { event.preventDefault(); choose(selected); return true; }
+            return false;
+        } };
     }
 
     async function sendMessage(room, channel, input, sendButton) {
@@ -2433,6 +2511,7 @@
         state.cursorsByRoom.set(key, pendingHistory);
         setStatus('');
         renderAll({ room: { viewport: captureRoomViewport(room.id, channelId), scrollBehavior: 'preserve' } });
+        if (room.kind === 'community') void loadAiUsers(room);
         try {
             const current = () => token === state.roomLoadToken && state.route === 'room'
                 && state.activeRoomId === room.id && state.activeChannelId === channelId;
@@ -2541,6 +2620,7 @@
                         .map((member) => [member.unique_id, member])
                 ));
             }
+            dom.view.querySelector('.relay-composer')?.dispatchEvent(new Event('mention-roster-updated'));
             renderSidebar();
             renderHeader();
         } catch (error) {
@@ -3018,7 +3098,7 @@
         if (!normalizedId) return;
         dom.profileViewDialog.dataset.profileId = normalizedId;
         dom.profileViewError.textContent = '';
-        dom.profileViewContent.replaceChildren(element('p', { className: 'field-help', text: 'Loading profile…' }));
+        dom.profileViewContent.replaceChildren(loadingPlaceholder('Loading profile'));
         if (!dom.profileViewDialog.open) dom.profileViewDialog.showModal();
         try {
             const result = await state.cloud.getProfile(normalizedId);
@@ -3457,6 +3537,7 @@
     function openSettingsDialog() {
         const room = activeRoom();
         if (!room) return;
+        byId('settings-dialog-title').textContent = room.name;
         const isCommunityRoom = room.kind !== 'direct';
         const canEdit = isCommunityRoom && Boolean(roomCapabilities(room).can_edit_room);
         dom.settingsForm.querySelector('.image-upload-controls')?.remove();
@@ -3602,11 +3683,16 @@
     }
 
     async function loadAiUsers(room = activeRoom()) {
-        if (!room || !roomCapabilities(room).can_manage_ai) return;
+        if (!room || room.kind !== 'community') return;
+        const account = state.auth.userId;
         try {
             const result = await state.cloud.listAiUsers(room.remoteId);
+            if (state.auth.userId !== account) return;
             state.aiUsersByRoom.set(room.id, result.ai_users ?? []);
-            renderAiUsers(room);
+            if (activeRoom()?.id !== room.id) return;
+            if (roomCapabilities(room).can_manage_ai) renderAiUsers(room);
+            if (!dom.people.hidden && state.peopleRoomId === room.id) renderPeople();
+            dom.view.querySelector('.relay-composer')?.dispatchEvent(new Event('mention-roster-updated'));
         } catch (error) {
             dom.aiUserList.replaceChildren(element('p', { className: 'form-error', text: errorMessage(error) }));
         }
@@ -3816,7 +3902,8 @@
         dom.headerPeopleButton.setAttribute('aria-expanded', 'true');
         setDrawerAccessibility();
         dom.peopleRoomName.textContent = room.name;
-        dom.peopleContent.replaceChildren(element('p', { className: 'field-help', text: 'Loading members…' }));
+        if (room.kind === 'community') void loadAiUsers(room);
+        dom.peopleContent.replaceChildren(loadingPlaceholder('Loading members'));
         state.peopleRoomId = room.id;
         try {
             const result = await state.cloud.listRoomMembers(room.remoteId);
@@ -3884,6 +3971,22 @@
             section.append(row);
         }
         dom.peopleContent.append(section);
+        if (room.kind === 'community') {
+            const aiSection = element('section', { className: 'people-section' });
+            aiSection.append(element('h3', { text: 'AI Members' }));
+            const roster = state.aiUsersByRoom.get(room.id);
+            if (!roster) aiSection.append(loadingPlaceholder('Loading AI members'));
+            else if (!roster.length) aiSection.append(element('p', { className: 'field-help', text: 'No AI members.' }));
+            for (const ai of roster ?? []) {
+                aiSection.append(element('div', { className: 'person-row' }, [
+                    element('span', { className: 'content-row-avatar', text: initials(ai.display_name), 'aria-hidden': 'true' }),
+                    element('div', { className: 'person-row-copy' }, [element('strong', { text: ai.display_name }),
+                        element('small', { text: '@' + ai.handle + ' · ' + (ai.enabled ? 'Active' : 'Paused') })]),
+                    element('span', { className: 'person-role', text: 'AI' })
+                ]));
+            }
+            dom.peopleContent.append(aiSection);
+        }
     }
 
     async function refreshRoomMembership(roomId) {
@@ -3998,8 +4101,8 @@
             return;
         }
         state.commandItems.forEach((item, index) => {
-            const control = element('button', { type: 'button', className: 'command-result' + (index === state.commandIndex ? ' is-selected' : ''), onClick: () => executeCommand(index) });
-            control.append(element('span', { className: 'command-result-mark', text: item.mark }), element('span', { className: 'command-result-copy' }, [element('strong', { text: item.title }), element('small', { text: item.subtitle })]));
+            const control = element('button', { type: 'button', className: 'content-row command-result' + (index === state.commandIndex ? ' is-selected' : ''), onClick: () => executeCommand(index) });
+            control.append(element('span', { className: 'content-row-avatar command-result-mark', text: initials(item.title), 'aria-hidden': 'true' }), element('span', { className: 'content-row-copy command-result-copy' }, [element('strong', { text: item.title }), element('small', { text: item.subtitle })]));
             dom.commandResults.append(control);
         });
     }
