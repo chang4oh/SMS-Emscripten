@@ -1141,7 +1141,25 @@
     }
 
     let previousMessageGroups = new Map();
+    let lastConversationSignature = null;
+    function conversationRenderSignature(room, channel) {
+        const key = conversationKey(room.id, channel?.id ?? null);
+        const messages = messagesFor(room.id, channel?.id ?? null);
+        const history = state.cursorsByRoom.get(key);
+        const visibleHistory = history?.initialError ? 'error' : messages.length ? 'ready'
+            : roomHistoryPresentation(history, 0);
+        return JSON.stringify([state.auth.userId, state.profile?.uniqueId, key, room.name, room.kind,
+            room.accessMode, channel?.name, Boolean(channel?.archived), roomCapabilities(room), messages,
+            visibleHistory, history?.next ?? null, Boolean(history?.loading || history?.autoTimer),
+            Boolean(history?.halted), state.repliesByRoom.get(key) ?? null]);
+    }
     function renderView(options = {}) {
+        const room = state.route === 'room' ? activeRoom() : null;
+        const signature = room ? conversationRenderSignature(room, activeChannel(room)) : null;
+        if (signature !== null && signature === lastConversationSignature && dom.view.querySelector('.chat-view')) {
+            if (options.room?.focusComposer) dom.view.querySelector('.relay-composer textarea')?.focus();
+            return;
+        }
         previousMessageGroups = new Map(Array.from(dom.view.querySelectorAll('[data-message-group-key]'),
             (node) => [node.dataset.messageGroupKey, node]));
         // Message groups manage their own image retention; do not borrow an
@@ -1156,6 +1174,7 @@
         else if (state.route === 'discover') renderDiscoverView();
         else if (state.route === 'room') renderRoomView(options.room);
         });
+        lastConversationSignature = signature;
         } finally { previousMessageGroups = new Map(); }
     }
 
@@ -2349,6 +2368,13 @@
         const preferredChannelId = requestedChannelId ?? (previous?.id === room.id ? state.activeChannelId : null);
         const channel = channelForRoom(room, preferredChannelId);
         const nextChannelId = channel?.id ?? null;
+        const currentHistory = state.cursorsByRoom.get(conversationKey(room.id, nextChannelId));
+        if (state.route === 'room' && previous?.id === room.id
+            && (previousChannel?.id ?? null) === nextChannelId && currentHistory
+            && !currentHistory.initialError && !currentHistory.cancelled) {
+            setMobileDrawer(false);
+            return;
+        }
         if (previous && (previous.id !== room.id || previousChannel?.id !== nextChannelId)) {
             stopTyping(previous, previousChannel);
             cancelRoomHistoryLoad(previous.id, previousChannel?.id ?? null);
