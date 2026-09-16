@@ -374,6 +374,8 @@ Deno.serve(async (request) => {
 
   try {
     const parsed = await request.json();
+    const maintenance = await rpc('relay_maintenance_control', {});
+    if (maintenance.active) throw new RequestError(503, 'Plugins are paused while Relay is undergoing maintenance.');
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new RequestError(400, 'A JSON object is required.');
     const payload = parsed as Payload;
     const action = typeof payload.action === 'string' ? payload.action : '';

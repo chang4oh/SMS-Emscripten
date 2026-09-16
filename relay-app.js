@@ -368,7 +368,75 @@
         for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
     }
 
+    let maintenanceTimer = null;
+    let maintenanceBlocked = false;
+    let maintenanceRefreshInFlight = false;
+
+    function leaveMaintenance() {
+        maintenanceBlocked = false;
+        window.clearInterval(maintenanceTimer);
+        maintenanceTimer = null;
+        byId('maintenance-screen')?.remove();
+        dom.app.inert = false;
+        dom.auth.inert = false;
+    }
+
+    function showMaintenance(status) {
+        if (!status?.active || status.can_access || !state.auth.userId) return;
+        if (!maintenanceBlocked) {
+            maintenanceBlocked = true;
+            stopHeartbeat();
+            state.roomLoadToken += 1;
+            for (const history of state.cursorsByRoom.values()) {
+                if (history.autoTimer) window.clearTimeout(history.autoTimer);
+            }
+            void state.cloud?.unsubscribe().catch(() => {});
+            for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
+            dom.app.inert = true;
+            dom.auth.inert = true;
+            const screen = element('section', { id: 'maintenance-screen', className: 'maintenance-screen', role: 'main', ariaLabel: 'Relay maintenance' });
+            screen.append(element('div', { className: 'maintenance-card' }, [
+                element('h1', { text: 'Relay is taking a short break' }),
+                element('p', { id: 'maintenance-notice', role: 'status' }),
+                element('p', { id: 'maintenance-end', className: 'field-help' }),
+                element('p', { text: 'Owner, platform administrators, and approved QA testers can still enter. We’ll check automatically for reopening.' }),
+                element('div', { className: 'modal-actions' }, [
+                    button('Check again', 'button secondary', () => void checkMaintenance()),
+                    button('Sign out', 'button secondary', () => void signOut())
+                ])
+            ]));
+            document.body.append(screen);
+            screen.querySelector('button')?.focus();
+            maintenanceTimer = window.setInterval(() => void checkMaintenance(), 30_000);
+        }
+        const notice = byId('maintenance-notice');
+        const until = status.ends_at ? 'Expected reopening: ' + new Date(status.ends_at).toLocaleString() : 'We’ll reopen when maintenance is complete.';
+        if (notice.textContent !== status.notice) notice.textContent = status.notice;
+        if (byId('maintenance-end').textContent !== until) byId('maintenance-end').textContent = until;
+    }
+
+    async function checkMaintenance() {
+        if (maintenanceRefreshInFlight || !state.auth.userId) return false;
+        maintenanceRefreshInFlight = true;
+        try {
+            const status = await state.cloud.request('maintenance_status');
+            if (status.active && !status.can_access) { showMaintenance(status); return false; }
+            if (maintenanceBlocked) {
+                leaveMaintenance();
+                void queueReconcile({ ...state.auth, isAnonymous: false });
+            }
+            return true;
+        } catch (error) {
+            if (maintenanceBlocked && byId('maintenance-notice')) byId('maintenance-notice').textContent = errorMessage(error);
+            return false;
+        } finally { maintenanceRefreshInFlight = false; }
+    }
+
+    window.addEventListener('relay-maintenance', (event) => showMaintenance(event.detail));
+
     function showAuth(mode = 'sign-in', message = '') {
+        if (maintenanceBlocked && state.auth.userId) return;
+        leaveMaintenance();
         state.authMode = mode;
         dom.auth.hidden = false;
         dom.app.hidden = true;
@@ -393,6 +461,7 @@
     }
 
     function showApp() {
+        if (maintenanceBlocked) return;
         dom.auth.hidden = true;
         dom.app.hidden = false;
     }
@@ -2282,11 +2351,15 @@
             return;
         }
         if (!state.auth.userId || next.isAnonymous) {
+            leaveMaintenance();
             clearAppState();
             showAuth('sign-in', next.isAnonymous ? 'This browser session is no longer supported. Sign in or create an account.' : '');
             return;
         }
         try {
+            const access = await state.cloud.request('maintenance_status');
+            if (access.active && !access.can_access) { showMaintenance(access); return; }
+            leaveMaintenance();
             const bootstrap = await state.cloud.bootstrap();
             state.profile = mapProfile(bootstrap.profile);
             state.siteRole = bootstrap.site_role === 'owner' || bootstrap.site_role === 'admin' ? bootstrap.site_role : null;
@@ -2307,6 +2380,7 @@
             if (state.route === 'room' && activeRoom()) await loadRoom(activeRoom());
             setStatus('');
         } catch (error) {
+            if (error?.payload?.code === 'RELAY_MAINTENANCE') { showMaintenance(error.payload.maintenance); return; }
             clearAppState();
             if (Number(error?.status) === 410) {
                 showAuth('sign-in', 'This account is scheduled for deletion. Its messages are hidden now and the retained data will be permanently erased after the 30-day hold.');
@@ -2319,7 +2393,9 @@
     function startHeartbeat() {
         stopHeartbeat();
         const ping = async () => {
+            if (!await checkMaintenance()) return;
             await state.cloud?.heartbeat().catch(() => {});
+            if (maintenanceBlocked) return;
             await refreshPresence(true);
             await loadInbox(true);
             if (!state.auth.userId) return;
@@ -3113,6 +3189,8 @@
         dom.platformAdminList.replaceChildren();
         dom.profileForm.querySelector('#platform-safety-panel')?.remove();
         if (state.isSiteAdmin) dom.platformAdminPanel.after(renderPlatformSafetyPanel());
+        dom.profileForm.querySelector('#platform-maintenance-panel')?.remove();
+        if (state.isSiteAdmin) dom.platformAdminPanel.after(renderMaintenancePanel());
         updateAccountDeletionControl();
         if (!dom.profileDialog.open) dom.profileDialog.showModal();
         void refreshGoogleLinkControl();
@@ -3520,6 +3598,57 @@
         };
         panel.append(identifier, reason, element('div', { className: 'modal-actions' }, [button('Suspend', 'button danger', () => void act('suspend')), button('Unsuspend', 'button secondary', () => void act('unsuspend')), button('Ban email permanently', 'button danger', () => void act('ban_email'))]), error, list);
         void refresh();
+        return panel;
+    }
+
+    function renderMaintenancePanel() {
+        const panel = element('section', { id: 'platform-maintenance-panel', className: 'app-connection-panel' });
+        const status = element('p', { role: 'status', className: 'field-help', text: 'Checking maintenance status…' });
+        const notice = element('textarea', { ariaLabel: 'Public maintenance notice', maxLength: 500, rows: 2 });
+        const duration = element('select', { ariaLabel: 'Maintenance duration' }, [
+            ...[['15', '15 minutes'], ['30', '30 minutes'], ['60', '1 hour'], ['240', '4 hours'], ['1440', '24 hours'], ['', 'Indefinitely']].map(([value, text]) => element('option', { value, text }))
+        ]);
+        const starts = element('input', { type: 'datetime-local', ariaLabel: 'Maintenance start (blank means now)' });
+        const identifier = element('input', { placeholder: 'U-XXXXXXXXXXXX', ariaLabel: 'QA tester Unique ID', maxLength: 14 });
+        const exceptions = element('div', { className: 'content-list' });
+        const audit = element('details', {}, [element('summary', { text: 'Recent maintenance changes' })]);
+        const auditList = element('div', { className: 'content-list' });
+        audit.append(auditList);
+        let busy = false;
+        const render = (result) => {
+            status.textContent = result.active ? 'Maintenance is active. Plugins and typing are paused.'
+                : result.enabled && new Date(result.starts_at) > new Date() ? 'Scheduled for ' + new Date(result.starts_at).toLocaleString()
+                    : 'Relay is open.';
+            if (result.active && result.ends_at) status.textContent += ' Reopens ' + new Date(result.ends_at).toLocaleString() + '.';
+            notice.value = result.notice;
+            exceptions.replaceChildren();
+            for (const user of result.exceptions ?? []) exceptions.append(element('div', { className: 'content-row' }, [
+                element('span', { text: user.display_name + ' · ' + user.unique_id }),
+                button('Remove QA access', 'small-button', () => void act('qa_remove', { unique_id: user.unique_id }))
+            ]));
+            if (!result.exceptions?.length) exceptions.append(element('p', { className: 'field-help', text: 'No QA exceptions.' }));
+            auditList.replaceChildren(...(result.audit ?? []).map((entry) => element('p', { className: 'field-help', text: new Date(entry.created_at).toLocaleString() + ' · ' + entry.action + (entry.details.unique_id ? ' · ' + entry.details.unique_id : entry.details.enabled === true ? ' · Closure configured' : entry.action === 'configure' ? ' · Reopened' : '') })));
+        };
+        const act = async (operation, options = {}) => {
+            if (busy) return;
+            if (operation === 'configure' && !window.confirm(options.enabled ? 'Close Relay for ordinary members? Only owner/admin/QA accounts will retain access. Plugins and typing will pause.' : 'Reopen Relay and cancel any scheduled closure?')) return;
+            busy = true;
+            panel.querySelectorAll('button').forEach((node) => { node.disabled = true; });
+            try { render(await state.cloud.request('maintenance_control', { operation, ...options })); }
+            catch (error) { status.textContent = errorMessage(error); }
+            finally { busy = false; panel.querySelectorAll('button').forEach((node) => { node.disabled = false; }); }
+        };
+        panel.append(element('h3', { text: 'Maintenance' }), status,
+            element('p', { className: 'field-help', text: 'Only site owner and platform admins can manage this. QA exceptions allow entry, not administration. Timed closures reopen automatically. Existing members see the notice within one minute or on their next request.' }),
+            element('label', { text: 'Public notice' }, [notice]),
+            element('label', { text: 'Duration' }, [duration]),
+            element('label', { text: 'Start (optional)' }, [starts]),
+            element('div', { className: 'modal-actions' }, [
+                button('Close / schedule', 'button danger', () => void act('configure', { enabled: true, minutes: duration.value ? Number(duration.value) : null, starts_at: starts.value ? new Date(starts.value).toISOString() : null, notice: notice.value })),
+                button('Reopen now', 'button secondary', () => void act('configure', { enabled: false, notice: notice.value }))
+            ]), element('h4', { text: 'QA exceptions' }), identifier,
+            button('Add QA tester', 'small-button', () => void act('qa_add', { unique_id: identifier.value.trim().toUpperCase() })), exceptions, audit);
+        void act('inspect');
         return panel;
     }
 
@@ -4370,6 +4499,7 @@
             else if (event.key === 'Enter') { event.preventDefault(); executeCommand(); }
         });
         window.addEventListener('keydown', (event) => {
+            if (maintenanceBlocked) return;
             if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); if (!dom.auth.hidden) return; openCommandPalette(); }
             if (state.mobileDrawerOpen) {
                 if (event.key === 'Escape') setMobileDrawer(false);
@@ -4382,6 +4512,7 @@
         });
         window.addEventListener('resize', () => { if (!isPhoneLayout()) setMobileDrawer(false); });
         window.addEventListener('focus', () => {
+            if (maintenanceBlocked) { void checkMaintenance(); return; }
             void loadInbox(true).then(() => {
                 if (!state.auth.userId) return;
                 if (state.route === 'inbox') renderAll(); else renderSidebar();
@@ -4389,6 +4520,7 @@
         });
         document.addEventListener('visibilitychange', () => {
             if (document.hidden) return;
+            if (maintenanceBlocked) { void checkMaintenance(); return; }
             const room = activeRoom();
             const channel = activeChannel(room);
             if (room?.kind === 'community') void refreshRoomChannels(room, { quiet: true });

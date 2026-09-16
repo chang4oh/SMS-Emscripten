@@ -308,6 +308,9 @@
             const result = await response.json().catch(() => null);
             if (!response.ok) {
                 if (response.status === 401) this.#publishAuth('SIGNED_OUT', null);
+                if (result?.code === 'RELAY_MAINTENANCE') {
+                    window.dispatchEvent(new CustomEvent('relay-maintenance', { detail: result.maintenance }));
+                }
                 throw requestError(
                     messageForCloudError(result, 'Cloud chat request failed (' + response.status + ').'),
                     response.status,

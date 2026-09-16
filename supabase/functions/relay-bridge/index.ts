@@ -203,6 +203,10 @@ Deno.serve(async (request) => {
   }
 
   const action = typeof payload.action === 'string' ? payload.action : '';
+  const maintenance = await admin.rpc('relay_maintenance_control');
+  if (maintenance.error || !maintenance.data || maintenance.data.active) {
+    return json(request, { error: 'Typing and Plugins are paused while Relay is undergoing maintenance.', code: 'RELAY_MAINTENANCE' }, 503);
+  }
   if (action === 'pair') {
     const pairingCode = typeof payload.pairingCode === 'string' ? payload.pairingCode.trim() : '';
     if (!PAIRING_CODE_PATTERN.test(pairingCode)) {

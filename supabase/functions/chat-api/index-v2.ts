@@ -119,6 +119,24 @@ class RequestError extends Error {
   }
 }
 
+async function maintenanceStatus(userId: string | null = null) {
+  const { data, error } = await admin.rpc('relay_maintenance_control', { p_actor: userId });
+  if (error || !data) throw new RequestError(503, 'Relay access checks are temporarily unavailable.');
+  return data as Row;
+}
+
+async function manageMaintenance(user: User, payload: Payload) {
+  await requirePlatformAdmin(user);
+  const operation = typeof payload.operation === 'string' ? payload.operation : 'inspect';
+  if (!['inspect', 'configure', 'qa_add', 'qa_remove'].includes(operation)) throw new RequestError(400, 'Unknown maintenance operation.');
+  const { data, error } = await admin.rpc('relay_maintenance_control', {
+    p_actor: user.id, p_operation: operation,
+    p_options: { enabled: payload.enabled, starts_at: payload.starts_at, minutes: payload.minutes, notice: payload.notice, unique_id: payload.unique_id },
+  });
+  if (error) throw new RequestError(400, 'Could not update maintenance. Check the Unique ID, notice (500 characters maximum), and duration (1–43200 minutes).');
+  return data;
+}
+
 function allowedOrigin(origin: string | null) {
   if (!origin) return null;
   if (
@@ -1766,6 +1784,9 @@ function delay(milliseconds: number) {
 // ephemeral. The same server-derived event reaches Relay members over private
 // Realtime and consented Connected Apps through the short-retention bridge.
 async function publishAiUserTyping(roomId: string, channelId: string, job: Row, typing: boolean) {
+  // Broadcast permissions can be cached by existing sockets. Pause globally,
+  // including approved testers, rather than exposing their activity.
+  if ((await maintenanceStatus()).active) return;
   const aiUserId = typeof job.ai_user_id === 'string' && UUID_PATTERN.test(job.ai_user_id)
     ? job.ai_user_id
     : '';
@@ -1868,6 +1889,7 @@ async function processAiReplyJobs(roomId: string, triggerMessageId: string, chan
   const claimedJobs = new Set<string>();
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
+      if ((await maintenanceStatus()).active) break;
       const leaseToken = crypto.randomUUID();
       const { data: claimedData, error: claimError } = await admin.rpc('claim_ai_reply_job', {
         p_room_id: roomId,
@@ -2927,6 +2949,17 @@ Deno.serve(async (request) => {
     action = typeof payload.action === 'string' ? payload.action : 'unknown';
     const user = await requireUser(request);
     await requireRegistered(user);
+    // Auth still establishes identity so owner/admin/QA accounts can enter.
+    // Maintenance never trusts an identity or role supplied in the payload.
+    if (action === 'maintenance_status') {
+      await requirePlatformAccess(user);
+      await requireAccountNotPendingDeletion(user);
+      return json(request, await maintenanceStatus(user.id));
+    }
+    const maintenance = await maintenanceStatus(user.id);
+    if (maintenance.active && !maintenance.can_access) {
+      return json(request, { error: maintenance.notice, code: 'RELAY_MAINTENANCE', maintenance }, 503);
+    }
     const deletionStatusAction = action === 'account_deletion_status';
     const deletionStartAction = action === 'begin_account_deletion';
     if (!deletionStatusAction && !deletionStartAction) {
@@ -2936,6 +2969,7 @@ Deno.serve(async (request) => {
     }
 
     switch (action) {
+      case 'maintenance_control': return json(request, await manageMaintenance(user, payload));
       case 'platform_safety': return json(request, await platformSafety(user, payload));
       case 'delete_channel': return json(request, await deleteChannel(user, payload));
       case 'read_image': return json(request, await readImage(user, payload));
