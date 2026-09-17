@@ -56,6 +56,20 @@ async function releaseClaim(userId: string, reason: string) {
   if (error) console.error('Could not release an account-deletion maintenance claim.');
 }
 
+async function retirePendingIdentities() {
+  const { data, error } = await admin.rpc('pending_account_identity_retirements', { p_limit: 20 });
+  if (error) return false;
+  let succeeded = true;
+  for (const row of Array.isArray(data) ? data : []) {
+    const userId = typeof row?.user_id === 'string' ? row.user_id : '';
+    if (!UUID_PATTERN.test(userId)) continue;
+    // Soft deletion retires sign-in identities, not the retained account row.
+    const { error: retireError } = await admin.auth.admin.deleteUser(userId, true);
+    if (retireError) succeeded = false;
+  }
+  return succeeded;
+}
+
 async function purgeAccount(userId: string) {
   const { data: prepared, error: prepareError } = await admin.rpc('prepare_account_deletion_purge', {
     p_user_id: userId,
@@ -113,6 +127,7 @@ Deno.serve(async (request) => {
 
   try {
     await requireMaintenanceCredential(request);
+    const identitiesRetired = await retirePendingIdentities();
     const { data, error } = await admin.rpc('claim_due_account_deletions', { p_limit: 20 });
     if (error) throw new RequestError(503, 'Account maintenance is temporarily unavailable.');
 
@@ -126,6 +141,7 @@ Deno.serve(async (request) => {
     if (!await cleanupRetiredImages()) throw new RequestError(503, 'Image cleanup needs a retry.');
     const { error: signalError } = await admin.rpc('cleanup_relay_spam_signals');
     if (signalError) console.error('Expired spam-signal cleanup needs a retry.');
+    if (!identitiesRetired) throw new RequestError(503, 'Deleted-account sign-in cleanup needs a retry.');
     // Keep the response intentionally non-enumerating. A valid scheduler can
     // observe job health in Cron/Function logs; callers learn no account data.
     return response(200, { ok: true });

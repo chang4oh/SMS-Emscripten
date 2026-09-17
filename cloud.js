@@ -412,28 +412,7 @@
         }
 
         async signUpWithPassword(email, password, options = {}) {
-            const client = this.#createClient();
-            const normalizedEmail = String(email ?? '').trim();
-            if (!normalizedEmail) throw new Error('Enter an email address.');
-            if (typeof password !== 'string' || !password) throw new Error('Enter a password.');
-
-            const { data, error } = await client.auth.signUp({
-                email: normalizedEmail,
-                password,
-                options: signUpOptions(options)
-            });
-            if (error) throw error;
-            if (data.session && isAnonymousUser(data.session.user)) {
-                return this.#rejectAnonymousSession(client);
-            }
-
-            return {
-                ...data,
-                user: data.user ?? null,
-                session: data.session ?? null,
-                confirmationRequired: Boolean(data.user && !data.session),
-                auth: authSnapshot(data.session, 'SIGNED_UP')
-            };
+            throw new Error('New Relay accounts use Google. Choose Continue with Google.');
         }
 
         async linkGoogleIdentity(redirectTo = window.location.origin) {
@@ -456,7 +435,7 @@
             }
             const { data, error } = await client.auth.signInWithOAuth({
                 provider: 'google',
-                options: { redirectTo }
+                options: { redirectTo, queryParams: { prompt: 'select_account' } }
             });
             if (error) throw error;
             return data;

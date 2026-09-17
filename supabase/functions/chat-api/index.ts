@@ -2058,13 +2058,14 @@ async function beginAccountDeletion(user: User) {
     throw new RequestError(409, 'Account deletion could not be scheduled.');
   }
 
-  // This is an irreversible retention hold, not a self-service pause. Banning
-  // blocks fresh sign-ins and refreshes while the API guard above rejects any
-  // short-lived token that may still exist on another device.
-  const { error: banError } = await admin.auth.admin.updateUserById(user.id, {
-    ban_duration: '876000h',
-  });
-  if (banError) console.error('Could not ban a pending-deletion account.');
+  // Retire credentials and identities, preserving the Auth row and its
+  // FK-linked Relay data for the existing 30-day private retention hold.
+  // A later Google login creates a NEW user ID, not a restored account.
+  const { error: retireError } = await admin.auth.admin.deleteUser(user.id, true);
+  if (retireError) {
+    console.error('Could not retire pending-deletion sign-in identity.');
+    throw new RequestError(503, 'Your data is hidden, but sign-in cleanup needs a retry. Please try deleting the account again.');
+  }
 
   return result;
 }

@@ -453,7 +453,7 @@
         dom.authTitle.textContent = copy[0];
         dom.authCopy.textContent = copy[1];
         setAuthAlert(message);
-        const target = mode === 'sign-up' ? dom.signUpEmail
+        const target = mode === 'sign-up' ? dom.googleSignUp
             : mode === 'recovery' ? dom.recoveryEmail
                 : mode === 'new-password' ? dom.newPassword
                     : dom.signInEmail;
@@ -3399,6 +3399,7 @@
             element('ul', {}, [
                 element('li', { text: 'Your access ends immediately and your messages disappear from Relay.' }),
                 element('li', { text: 'The retained account data is permanently erased after 30 days.' }),
+                element('li', { text: 'You can use Google again to create a fresh account. Old messages, friends, server memberships, and permissions will not be restored.' }),
                 element('li', { text: 'A server with only you as host closes automatically.' }),
                 element('li', { text: 'Servers with other members must be transferred or closed first.' })
             ])
@@ -3470,11 +3471,11 @@
             state.profileSaveTimer = null;
             state.profileSaveQueued = false;
 
-            const completion = 'Account deletion is scheduled. Your messages are now hidden and the retained data will be permanently erased after ' + purgeAfter + '.';
+            const completion = 'Your old account is deleted and its messages are hidden. Retained data will be permanently erased after ' + purgeAfter + '. You can continue with Google to create a fresh account; old data will not return.';
             try {
                 await state.cloud.signOut();
             } catch {
-                // The server has already banned the account. Clear the local
+                // The server has already retired the account. Clear the local
                 // Relay surface even if a refresh-token revocation raced this
                 // browser’s sign-out request.
                 clearAppState();
@@ -4278,22 +4279,7 @@
     }
 
     async function signUp() {
-        const email = normalizeText(dom.signUpEmail.value);
-        const displayName = normalizeText(dom.signUpDisplayName.value);
-        const password = dom.signUpPassword.value;
-        const confirmation = dom.signUpPasswordConfirm.value;
-        if (!email) { setAuthAlert('Enter an email address.'); return; }
-        const issue = passwordError(password);
-        if (issue) { setAuthAlert(issue); return; }
-        if (password !== confirmation) { setAuthAlert('The password confirmation does not match.'); return; }
-        try {
-            const result = await state.cloud.signUpWithPassword(email, password, { redirectTo: window.location.origin + window.location.pathname, data: displayName ? { display_name: displayName } : undefined });
-            if (result.confirmationRequired) {
-                showAuth('sign-in', 'Check your email to confirm your account, then sign in.');
-            } else {
-                setAuthAlert('Account created. Signing you in…');
-            }
-        } catch (error) { setAuthAlert(errorMessage(error)); }
+        await signInGoogle();
     }
 
     async function sendRecovery() {

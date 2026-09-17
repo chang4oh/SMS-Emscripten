@@ -37,17 +37,8 @@
         </form>
 
         <form id="auth-sign-up-form" class="auth-form" novalidate hidden>
-            <label for="auth-sign-up-email">Email</label>
-            <input id="auth-sign-up-email" type="email" autocomplete="email" placeholder="you@example.com" required>
-            <label for="auth-sign-up-display-name">Display name <span class="field-optional">(optional)</span></label>
-            <input id="auth-sign-up-display-name" type="text" maxlength="40" autocomplete="nickname" placeholder="A unique public name">
-            <p class="field-help">Your display name is public and unique. Leave it blank to receive a generated name you can change later.</p>
-            <label for="auth-sign-up-password">Password</label>
-            <input id="auth-sign-up-password" type="password" minlength="8" autocomplete="new-password" required>
-            <label for="auth-sign-up-password-confirm">Confirm password</label>
-            <input id="auth-sign-up-password-confirm" type="password" minlength="8" autocomplete="new-password" required>
+            <p class="field-help">Create your account with Google. You can choose a unique public display name in your profile afterward.</p>
             <p class="auth-terms">By creating an account, you agree to Relay’s <a href="terms.html">Terms</a> and <a href="privacy.html">Privacy notice</a>.</p>
-            <button id="auth-sign-up-submit" class="button primary wide" type="submit">Create account</button>
             <button id="auth-google-sign-up" class="auth-provider-button" type="button"><span aria-hidden="true">G</span> Continue with Google</button>
             <p class="auth-switch">Already have an account? <button id="auth-show-sign-in" class="auth-link-button" type="button">Log in</button></p>
         </form>
