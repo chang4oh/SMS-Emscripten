@@ -54,7 +54,7 @@ if (EMSCRIPTEN)
             relay-app.js
             styles.css
             relay.css
-            relay-icon.svg
+            relay-icon.png
             favicon.png
     )
 
