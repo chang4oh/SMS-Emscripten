@@ -1165,27 +1165,23 @@
     }
 
     function renderHeader() {
-        let title = 'Home';
-        let kicker = 'RELAY';
-        let mark = '✦';
-        let room = null;
-        if (state.route === 'friends') { title = 'Friends'; kicker = 'YOUR PEOPLE'; mark = '♧'; }
-        else if (state.route === 'inbox') { title = 'Inbox'; kicker = 'WHAT NEEDS YOU'; mark = '⌁'; }
-        else if (state.route === 'discover') { title = 'Join'; kicker = 'SERVERS'; mark = '◌'; }
-        else if (state.route === 'room') {
-            room = activeRoom();
-            const channel = activeChannel(room);
-            title = room?.kind === 'direct' ? (room?.name ?? 'Direct message') : (channel ? channel.name : (room?.name ?? 'Room'));
-            kicker = room?.kind === 'direct' ? 'DIRECT MESSAGE' : (room?.accessMode === 'private' ? 'PRIVATE SERVER' : 'PUBLIC SERVER');
-            mark = '';
+        const room = state.route === 'room' ? activeRoom() : null;
+        dom.relayHeader.hidden = !room;
+        if (!room) {
+            dom.headerConnectedApp.hidden = true;
+            dom.headerPeopleButton.hidden = true;
+            dom.headerSettingsButton.hidden = true;
+            return;
         }
+        const channel = activeChannel(room);
+        const title = room.kind === 'direct' ? (room.name ?? 'Direct message') : (channel ? channel.name : (room.name ?? 'Room'));
+        const kicker = room.kind === 'direct' ? 'DIRECT MESSAGE' : (room.accessMode === 'private' ? 'PRIVATE SERVER' : 'PUBLIC SERVER');
         dom.headerTitle.textContent = title;
         dom.headerKicker.textContent = kicker;
-        dom.headerMark.textContent = mark;
-        dom.headerMark.hidden = Boolean(room);
-        dom.headerPeopleButton.hidden = !room;
-        dom.headerSettingsButton.hidden = !room;
-        const activeApps = room ? activeRoomAppInstallations(room, activeChannel(room)) : [];
+        dom.headerMark.hidden = true;
+        dom.headerPeopleButton.hidden = false;
+        dom.headerSettingsButton.hidden = false;
+        const activeApps = activeRoomAppInstallations(room, channel);
         dom.headerConnectedApp.hidden = activeApps.length === 0;
         dom.headerConnectedApp.textContent = activeApps.length === 1
             ? 'App connected'
@@ -1387,8 +1383,19 @@
         for (const friend of requests) list.append(friendRow(friend));
         const entries = state.rooms
             .flatMap((room) => roomChannels(room).map((channel) => ({ room, channel, ...inboxEntryFor(room, channel) })));
+        const toolbar = element('div', { className: 'inbox-toolbar' });
         const filters = element('div', { className: 'page-list-filters', role: 'group', ariaLabel: 'Inbox filter' });
-        const search = element('input', { type: 'search', placeholder: 'Search servers, channels, or directs', ariaLabel: 'Search inbox', value: state.inboxView.query });
+        const searchWrap = element('label', { className: 'inbox-search' });
+        searchWrap.append(element('span', { className: 'inbox-search-icon', text: '⌕', 'aria-hidden': 'true' }));
+        const search = element('input', { type: 'search', placeholder: 'Filter conversations', ariaLabel: 'Search inbox', value: state.inboxView.query });
+        const clearSearch = button('×', 'inbox-search-clear', () => {
+            search.value = '';
+            state.inboxView.query = '';
+            state.inboxView.limit = 20;
+            updateActivity();
+            search.focus();
+        }, { ariaLabel: 'Clear inbox search', hidden: !state.inboxView.query });
+        searchWrap.append(search, clearSearch);
         const activity = element('div', { className: 'content-list' });
         const count = element('p', { className: 'field-help', role: 'status' });
         const more = button('Show more', 'button secondary inbox-show-more', () => { state.inboxView.limit += 20; updateActivity(); });
@@ -1403,6 +1410,7 @@
         search.addEventListener('input', () => {
             state.inboxView.query = search.value;
             state.inboxView.limit = 20;
+            clearSearch.hidden = !search.value;
             updateActivity();
         });
         const updateActivity = () => {
@@ -1437,7 +1445,8 @@
             if (!recentConversations.length) activity.append(emptyState('⌁', state.inboxView.query ? 'No matching conversations' : state.inboxView.filter === 'unread' ? 'You’re all caught up' : 'No conversation activity yet', 'Friend requests stay above. Try another filter or start a conversation from Friends.'));
         };
         updateActivity();
-        page.append(list, filters, search, count, activity, more);
+        toolbar.append(filters, searchWrap);
+        page.append(list, toolbar, count, activity, more);
         dom.view.append(page);
     }
 

@@ -672,6 +672,16 @@ kbd { border: 1px solid rgba(211, 220, 255, .17); border-radius: 4px; padding: 1
 .group-edit-field { display: block; width: 100%; margin-top: 12px; }
 .page-list-filters { display: flex; flex-wrap: wrap; gap: 6px; max-width: 440px; margin: 18px 0 12px; padding: 4px; border: 1px solid var(--relay-line); border-radius: 10px; }
 .page-list-filters .conversation-mode { min-height: 44px; padding: 8px 12px; }
+.inbox-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 18px 0 12px; }
+.inbox-toolbar .page-list-filters { max-width: none; margin: 0; padding: 2px; }
+.inbox-toolbar .page-list-filters .conversation-mode { min-height: 34px; padding: 5px 9px; }
+.inbox-search { display: flex; align-items: center; gap: 6px; width: min(100%, 300px); min-height: 36px; box-sizing: border-box; padding: 0 5px 0 10px; border: 1px solid var(--relay-line); border-radius: 7px; color: var(--relay-muted); background: #12151c; }
+.inbox-search:focus-within { border-color: var(--relay-line); }
+.inbox-search-icon { flex: 0 0 auto; font-size: 1rem; line-height: 1; }
+.inbox-search input { width: 100%; min-width: 0; height: 34px; border: 0; outline: 0; color: var(--relay-text); background: transparent; font: inherit; font-size: .8rem; }
+.inbox-search input::placeholder { color: var(--relay-faint); }
+.inbox-search-clear { display: grid; place-items: center; flex: 0 0 auto; width: 25px; height: 25px; border: 0; border-radius: 5px; color: var(--relay-muted); background: transparent; font: inherit; font-size: 1rem; line-height: 1; }
+.inbox-search-clear:hover, .inbox-search-clear:focus-visible { color: var(--relay-text); background: var(--relay-panel-hover); }
 .inbox-show-more { display: block; margin: 16px auto; min-height: 44px; }
 .live-draft-control { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: .75rem; color: var(--relay-muted); }
 .live-draft-control input { width: 16px; height: 16px; margin: 0; }
@@ -728,6 +738,9 @@ kbd { border: 1px solid rgba(211, 220, 255, .17); border-radius: 4px; padding: 1
 .reaction-chip { min-height: 28px; padding: 3px 8px; border-radius: 7px; border-color: transparent; background: #24262f; font-size: .8rem; }
 .reaction-chip.is-mine { color: #e0e3ff; border-color: #7981ef; background: #5865f233; }
 @media (max-width: 760px) {
+    .inbox-toolbar { align-items: stretch; flex-direction: column; gap: 8px; }
+    .inbox-toolbar .page-list-filters { width: max-content; max-width: 100%; }
+    .inbox-search { width: 100%; }
     .message-menu-panel { position: fixed; top: auto; bottom: calc(84px + env(safe-area-inset-bottom)); left: 16px; right: 16px; width: auto; max-width: none; max-height: 50dvh; overflow: auto; }
     .message-menu > summary { min-height: 36px; width: 36px; opacity: 1; }
 }

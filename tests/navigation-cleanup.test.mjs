@@ -30,6 +30,8 @@ test('navigation uses Inbox, no draft-sharing control, and selected-row actions'
     assert.ok(!source.includes('Share live draft with chat'));
     assert.ok(!source.includes('chatDraftSharing'));
     assert.ok(source.includes('actions.append(dom.headerPeopleButton, dom.headerSettingsButton)'));
-    assert.ok(source.includes('dom.headerMark.hidden = Boolean(room)'));
+    assert.ok(source.includes('dom.headerMark.hidden = true'));
+    assert.ok(source.includes('dom.relayHeader.hidden = !room'));
+    assert.ok(source.includes("className: 'inbox-toolbar'"));
     assert.ok(!source.includes("text: '#'"));
 });
