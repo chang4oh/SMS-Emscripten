@@ -26,5 +26,5 @@ test('search uses friend-style rows and compact controls preserve touch targets'
     assert.ok(source.includes("className: 'content-row command-result'"));
     assert.ok(css.includes('@media (pointer: coarse)'));
     assert.ok(css.includes('.member-profile-card .profile-avatar { display: inline-grid;'));
-    assert.ok(css.includes('.member-profile-panel, .profile-connections { min-width: 0; }'));
+    assert.ok(css.includes('.member-profile-panel, .profile-links { min-width: 0; }'));
 });

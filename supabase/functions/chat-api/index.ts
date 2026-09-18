@@ -20,6 +20,7 @@ const PROFILE_FIELDS = [
   'non_google_login_archived_at',
   'non_google_login_purge_started_at',
   'allow_nonfriend_dms',
+  'profile_description',
   'social_links',
   'show_linked_accounts',
 ].join(', ');
@@ -553,6 +554,7 @@ function publicProfile(profile: Row, includePrivateOptions = false) {
     result.message_color_key = profile.message_color_key;
     result.registered_at = profile.registered_at;
     result.allow_nonfriend_dms = profile.allow_nonfriend_dms === true;
+    result.profile_description = profile.profile_description ?? '';
     result.social_links = profile.social_links ?? [];
     result.show_linked_accounts = profile.show_linked_accounts === true;
   }
@@ -2173,8 +2175,20 @@ function validatedSocialLinks(value: unknown) {
   })));
 }
 
+function normalizedProfileDescription(value: unknown) {
+  if (typeof value !== 'string') throw new RequestError(400, 'Profile description must be text.');
+  const cleaned = value
+    .replace(/\r\n?/g, '\n')
+    .replace(/[^\S\r\n]+/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  if (cleaned.length > 320) throw new RequestError(400, 'Profile description must be 320 characters or fewer.');
+  return cleaned;
+}
+
 async function updateProfile(user: User, payload: Payload) {
   const changes: Row = {};
+  if(payload.profileDescription !== undefined) changes.profile_description=normalizedProfileDescription(payload.profileDescription);
   if(payload.socialLinks !== undefined) changes.social_links=validatedSocialLinks(payload.socialLinks);
   if(payload.showLinkedAccounts !== undefined) changes.show_linked_accounts=requiredBoolean(payload.showLinkedAccounts,'Show linked accounts');
   if (payload.allowNonfriendDms !== undefined) changes.allow_nonfriend_dms = requiredBoolean(payload.allowNonfriendDms, 'Non-friend messages');
@@ -2855,21 +2869,14 @@ async function getProfile(user: User, payload: Payload) {
     mutualRoomIds.length ? admin.from('rooms').select('id,name').in('id',mutualRoomIds).eq('room_kind','community').is('deleted_at',null).is('archived_at',null).order('name') : {data:[],error:null},
   ]);
   if(friends.error || servers.error) throw new RequestError(503,'Could not load mutual connections.');
-  let linkedAccounts: string[] = [];
-  if(target.show_linked_accounts === true || target.user_id === user.id) {
-    const {data:identity,error:identityError}=await admin.auth.admin.getUserById(target.user_id);
-    if(!identityError && identity?.user?.identities?.some(item=>item.provider==='google')) linkedAccounts=['Google'];
-  }
-
   return {
     profile: {
       ...publicProfile(target),
       presence: presence.data?.[0]?.status ?? 'offline',
       mutual_friends: friends.data ?? [],
       mutual_servers: servers.data ?? [],
+      profile_description: target.profile_description ?? '',
       social_links: target.social_links ?? [],
-      linked_accounts: linkedAccounts,
-      linked_accounts_private: target.show_linked_accounts !== true,
       aliases: (aliases ?? []).map((alias: Row) => ({
         display_name: alias.display_name,
         changed_at: alias.changed_at,

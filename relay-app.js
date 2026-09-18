@@ -21,7 +21,7 @@
         relayHeader: byId('relay-header'), headerMark: byId('header-mark'), headerKicker: byId('header-kicker'), headerTitle: byId('header-title'), headerConnectedApp: byId('header-connected-app'), headerPeopleButton: byId('header-people-button'), headerSettingsButton: byId('header-settings-button'), headerSearchButton: byId('header-search-button'), headerGuideButton: byId('header-guide-button'),
         status: byId('relay-status'), announcer: byId('relay-announcer'), view: byId('relay-view'), people: byId('relay-people'), peopleRoomName: byId('people-room-name'), peopleContent: byId('people-content'), peopleDrawerScrim: byId('people-drawer-scrim'), mobileDrawerScrim: byId('mobile-drawer-scrim'), mobileRooms: byId('mobile-rooms'), mobileNavButtons: [byId('mobile-home'), byId('mobile-rooms'), byId('mobile-friends'), byId('mobile-create'), byId('mobile-inbox'), byId('mobile-profile')],
         roomDialog: byId('room-dialog'), roomForm: byId('room-form'), roomDialogTitle: byId('room-dialog-title'), roomDialogKicker: byId('room-dialog-kicker'), roomDialogMode: byId('room-dialog-mode'), roomCreateFields: byId('room-create-fields'), roomJoinFields: byId('room-join-fields'), roomNameInput: byId('room-name-input'), roomAccessInput: byId('room-access-input'), roomPasswordWrap: byId('room-password-wrap'), roomPasswordInput: byId('room-password-input'), roomColorsInput: byId('room-colors-input'), roomAssistantInput: byId('room-assistant-input'), roomAiUserInput: byId('room-ai-user-input'), joinRoomNameInput: byId('join-room-name-input'), joinRoomPasswordInput: byId('join-room-password-input'), roomDialogError: byId('room-dialog-error'), submitRoomDialog: byId('submit-room-dialog'),
-        profileDialog: byId('profile-dialog'), profileForm: byId('profile-form'), profileDialogAvatar: byId('profile-dialog-avatar'), profileDialogCurrentName: byId('profile-dialog-current-name'), profileDialogCurrentId: byId('profile-dialog-current-id'), profileDisplayName: byId('profile-display-name-input'), profileColor: byId('profile-color-input'), profileShowCreated: byId('profile-show-created-input'), profileShowAliases: byId('profile-show-aliases-input'), profileVisibility: byId('profile-visibility-input'), profileError: byId('profile-dialog-error'), appPairingDialog: byId('app-pairing-dialog'), appPairingCode: byId('app-pairing-code'), appPairingError: byId('app-pairing-error'), platformAdminPanel: byId('platform-admin-panel'), platformAdminList: byId('platform-admin-list'), platformAdminAssign: byId('platform-admin-assign'), platformAdminUniqueId: byId('platform-admin-unique-id'),
+        profileDialog: byId('profile-dialog'), profileForm: byId('profile-form'), profileDialogAvatar: byId('profile-dialog-avatar'), profileDialogCurrentName: byId('profile-dialog-current-name'), profileDialogCurrentId: byId('profile-dialog-current-id'), profileDisplayName: byId('profile-display-name-input'), profileDescription: byId('profile-description-input'), profileColor: byId('profile-color-input'), profileShowCreated: byId('profile-show-created-input'), profileShowAliases: byId('profile-show-aliases-input'), profileVisibility: byId('profile-visibility-input'), profileError: byId('profile-dialog-error'), appPairingDialog: byId('app-pairing-dialog'), appPairingCode: byId('app-pairing-code'), appPairingError: byId('app-pairing-error'), platformAdminPanel: byId('platform-admin-panel'), platformAdminList: byId('platform-admin-list'), platformAdminAssign: byId('platform-admin-assign'), platformAdminUniqueId: byId('platform-admin-unique-id'),
         profileViewDialog: byId('profile-view-dialog'), profileViewContent: byId('profile-view-content'), profileViewError: byId('profile-view-error'),
         directDialog: byId('direct-dialog'), directSearch: byId('direct-search-input'), directPickerList: byId('direct-picker-list'),
         channelDialog: byId('channel-dialog'), channelForm: byId('channel-form'), channelDialogKicker: byId('channel-dialog-kicker'), channelDialogTitle: byId('channel-dialog-title'), channelDialogMode: byId('channel-dialog-mode'), channelNameFields: byId('channel-name-fields'), channelNameInput: byId('channel-name-input'), channelArchiveFields: byId('channel-archive-fields'), channelDialogError: byId('channel-dialog-error'), channelArchiveAction: byId('channel-archive-action'), submitChannelDialog: byId('submit-channel-dialog'),
@@ -566,8 +566,8 @@
             displayName: remote?.display_name ?? 'Relay member',
             messageColor: remote?.message_color_key ?? 'sky',
             allowNonfriendDms: remote?.allow_nonfriend_dms === true,
+            profileDescription: remote?.profile_description ?? '',
             socialLinks: remote?.social_links ?? [],
-            showLinkedAccounts: remote?.show_linked_accounts === true,
             profileVisibility: remote?.profile_visibility ?? 'lookup',
             showCreatedAt: Boolean(remote?.show_created_at),
             showAliases: Boolean(remote?.show_aliases),
@@ -3147,18 +3147,15 @@
     function openProfileDialog() {
         const profile = state.profile;
         if (!profile) return;
-        dom.profileForm.querySelector('#profile-connections-editor')?.remove();
-        const connectionEditor = element('section',{id:'profile-connections-editor',className:'profile-connections'});
-        connectionEditor.append(element('h3',{text:'Connections'}),element('p',{className:'field-help',text:'Public links appear as unverified links on your profile. Never paste private URLs, tokens, or passwords.'}));
+        dom.profileForm.querySelector('#profile-links-editor')?.remove();
+        const linksEditor = element('section',{id:'profile-links-editor',className:'profile-links'});
+        linksEditor.append(element('h3',{text:'Links'}),element('p',{className:'field-help',text:'Add up to three public HTTPS links. Do not paste private URLs, tokens, or passwords.'}));
         for(let index=0;index<3;index++) {
             const input=element('input',{type:'url',id:'profile-social-link-'+index,ariaLabel:'Public profile link '+(index+1),placeholder:'https://github.com/your-name',value:profile.socialLinks[index] || '',maxLength:500});
             input.addEventListener('blur',()=>scheduleProfileSave(true));
-            connectionEditor.append(input);
+            linksEditor.append(input);
         }
-        const showLinked=element('input',{id:'profile-show-linked-accounts',type:'checkbox',checked:profile.showLinkedAccounts});
-        showLinked.addEventListener('change',()=>scheduleProfileSave(true));
-        connectionEditor.append(element('label',{className:'switch-row'},[showLinked,element('span',{text:'Show verified linked accounts on my public profile (never my email)'})]));
-        dom.profileForm.querySelector('.modal-actions').before(connectionEditor);
+        dom.profileForm.querySelector('.modal-actions').before(linksEditor);
         setMobileDrawer(false);
         refreshProfileAvatar(dom.profileDialogAvatar, profile);
         dom.profileForm.querySelector('.image-upload-controls')?.remove();
@@ -3169,6 +3166,7 @@
         dom.profileDialogCurrentName.textContent = profile.displayName;
         dom.profileDialogCurrentId.textContent = profile.uniqueId;
         dom.profileDisplayName.value = profile.displayName;
+        dom.profileDescription.value = profile.profileDescription;
         dom.profileColor.value = profile.messageColor;
         byId('profile-nonfriend-dms').checked = profile.allowNonfriendDms === true;
         dom.profileError.textContent = '';
@@ -3231,16 +3229,33 @@
                 }
             }
             const about = element('section', { className: 'member-profile-panel', role:'tabpanel', id:'member-about' });
-            const connections = element('section', { className:'profile-connections' });
-            connections.append(element('h3',{text:'Connections'}));
+            const description = String(profile.profile_description ?? '').trim();
+            if (description) {
+                about.append(element('section', { className: 'profile-about-copy' }, [
+                    element('span', { className: 'section-kicker', text: 'ABOUT ME' }),
+                    element('p', { text: description })
+                ]));
+            }
+            const links = element('section', { className:'profile-links' });
+            links.append(element('h3',{text:'Links'}));
+            const linkList = element('div', { className: 'content-list profile-links-list' });
             for(const link of profile.social_links || []) {
                 let url; try { url=new URL(link); } catch { continue; }
                 if(url.protocol!=='https:' || url.username || url.password) continue;
-                connections.append(element('a',{className:'profile-connection',href:url.href,target:'_blank',rel:'noopener noreferrer',text:url.hostname+' ↗ · Unverified link',title:url.href}));
+                const row = element('a',{className:'content-row profile-link-row',href:url.href,target:'_blank',rel:'noopener noreferrer',title:url.href});
+                row.append(
+                    element('span',{className:'content-row-avatar profile-link-icon',text:'↗','aria-hidden':'true'}),
+                    element('span',{className:'content-row-copy'},[
+                        element('strong',{text:url.hostname}),
+                        element('small',{text:url.href})
+                    ])
+                );
+                linkList.append(row);
             }
-            for(const provider of profile.linked_accounts || []) connections.append(element('p',{className:'profile-connection',text:provider+' · Verified sign-in'+(profile.linked_accounts_private?' · only you':'')}));
-            if(connections.childElementCount===1) connections.append(element('p',{className:'field-help',text:'No public connections shared.'}));
-            about.append(facts, aliasSection, connections);
+            if(!linkList.childElementCount) linkList.append(element('p',{className:'field-help',text:'No links added.'}));
+            links.append(linkList);
+            if (!description) about.append(element('p',{className:'field-help profile-about-empty',text:'No profile description added.'}));
+            about.append(facts, aliasSection, links);
             const friends = element('section',{className:'member-profile-panel',role:'tabpanel',id:'member-mutual-friends',hidden:true});
             const servers = element('section',{className:'member-profile-panel',role:'tabpanel',id:'member-mutual-servers',hidden:true});
             for(const friend of profile.mutual_friends || []) friends.append(button(friend.display_name,'profile-connection',()=>void openPublicProfile(friend.unique_id)));
@@ -3505,9 +3520,9 @@
         if (!displayName) { dom.profileError.textContent = 'Choose a display name.'; return; }
         const messageColorKey = dom.profileColor.value;
         const allowNonfriendDms = byId('profile-nonfriend-dms').checked;
+        const profileDescription = dom.profileDescription.value;
         const socialLinks = [0,1,2].map(index=>byId('profile-social-link-'+index)?.value.trim() || '').filter(Boolean);
-        const showLinkedAccounts = byId('profile-show-linked-accounts')?.checked === true;
-        if (state.profile && displayName === state.profile.displayName && messageColorKey === state.profile.messageColor && allowNonfriendDms === state.profile.allowNonfriendDms && JSON.stringify(socialLinks)===JSON.stringify(state.profile.socialLinks) && showLinkedAccounts===state.profile.showLinkedAccounts) {
+        if (state.profile && displayName === state.profile.displayName && messageColorKey === state.profile.messageColor && allowNonfriendDms === state.profile.allowNonfriendDms && profileDescription === state.profile.profileDescription && JSON.stringify(socialLinks)===JSON.stringify(state.profile.socialLinks)) {
             dom.profileError.textContent = 'Saved.';
             return;
         }
@@ -3518,8 +3533,8 @@
                 displayName,
                 messageColorKey,
                 allowNonfriendDms,
-                socialLinks,
-                showLinkedAccounts
+                profileDescription,
+                socialLinks
             });
             state.profile = mapProfile(result.profile ?? result);
             await state.store.saveProfile(state.profile);
@@ -4385,6 +4400,8 @@
         dom.profileForm.addEventListener('submit', (event) => { event.preventDefault(); scheduleProfileSave(true); });
         dom.profileDisplayName.addEventListener('input', () => scheduleProfileSave());
         dom.profileDisplayName.addEventListener('blur', () => scheduleProfileSave(true));
+        dom.profileDescription.addEventListener('input', () => scheduleProfileSave());
+        dom.profileDescription.addEventListener('blur', () => scheduleProfileSave(true));
         dom.profileColor.addEventListener('change', () => scheduleProfileSave(true));
         byId('close-profile-dialog').addEventListener('click', () => {
             if (state.profileSaveTimer) {
