@@ -1,6 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
-  <rect width="48" height="48" rx="14" fill="#6568ed"/>
-  <path d="M10 12h21a5 5 0 0 1 5 5v10a5 5 0 0 1-5 5H20l-8 6v-8a5 5 0 0 1-2-4V12Z" fill="none" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/>
-  <path d="M19 20h10m-10 6h6" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>
-  <path d="M33 10h5v5M38 10l-8 8" fill="none" stroke="#71efd0" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1200" role="img" aria-label="Relay network icon">
+  <defs>
+    <linearGradient id="pathGrad" x1="280" y1="250" x2="900" y2="900" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#28B7FF"/>
+      <stop offset="100%" stop-color="#13A8F4"/>
+    </linearGradient>
+    <linearGradient id="nodeGrad" x1="300" y1="430" x2="500" y2="700" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#20F6F0"/>
+      <stop offset="100%" stop-color="#06DDE8"/>
+    </linearGradient>
+  </defs>
+  <path d="M430 540 L690 290 Q725 255 775 255 H900" fill="none" stroke="url(#pathGrad)" stroke-width="105" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M430 600 H900" fill="none" stroke="url(#pathGrad)" stroke-width="105" stroke-linecap="round"/>
+  <path d="M430 660 L690 910 Q725 945 775 945 H900" fill="none" stroke="url(#pathGrad)" stroke-width="105" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="390" cy="600" r="190" fill="url(#pathGrad)"/>
+  <circle cx="390" cy="600" r="112" fill="url(#nodeGrad)"/>
 </svg>

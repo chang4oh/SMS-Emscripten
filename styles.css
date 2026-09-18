@@ -649,6 +649,16 @@ body.legal-page {
     text-decoration: none;
 }
 .legal-brand .brand-mark { flex: 0 0 auto; }
+.legal-brand img.brand-mark {
+    display: block;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    object-fit: contain;
+}
 .legal-brand-copy { display: grid; gap: 2px; }
 .legal-brand-name { color: var(--text); font-size: .94rem; font-weight: 790; letter-spacing: -.015em; }
 .legal-brand-tagline { color: var(--muted); font-size: .72rem; }
