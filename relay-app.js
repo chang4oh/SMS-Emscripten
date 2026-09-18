@@ -13,9 +13,7 @@
     const byId = (id) => document.getElementById(id);
     const dom = {
         auth: byId('relay-auth'), app: byId('relay-app'), rail: document.querySelector('.relay-rail'), sidebar: document.querySelector('.relay-sidebar'), main: document.querySelector('.relay-main'), bottomNav: document.querySelector('.relay-bottom-nav'), authTitle: byId('auth-title'), authCopy: byId('auth-copy'), authAlert: byId('auth-alert'),
-        authSignInForm: byId('auth-sign-in-form'), authSignUpForm: byId('auth-sign-up-form'), authRecoveryForm: byId('auth-recovery-form'), authNewPasswordForm: byId('auth-new-password-form'),
-        signInEmail: byId('auth-sign-in-email'), signInPassword: byId('auth-sign-in-password'), signUpEmail: byId('auth-sign-up-email'), signUpDisplayName: byId('auth-sign-up-display-name'), signUpPassword: byId('auth-sign-up-password'), signUpPasswordConfirm: byId('auth-sign-up-password-confirm'), recoveryEmail: byId('auth-recovery-email'), newPassword: byId('auth-new-password'), newPasswordConfirm: byId('auth-new-password-confirm'),
-        forgotPassword: byId('auth-forgot-password'), showSignUp: byId('auth-show-sign-up'), showSignIn: byId('auth-show-sign-in'), backToSignIn: byId('auth-back-to-sign-in'), googleSignIn: byId('auth-google-sign-in'), googleSignUp: byId('auth-google-sign-up'),
+        authSignInForm: byId('auth-sign-in-form'), googleSignIn: byId('auth-google-sign-in'),
         roomList: byId('room-list'), directList: byId('direct-list'), emptyRoomList: byId('empty-room-list'), emptyDirectList: byId('empty-direct-list'),
         profileName: byId('profile-name'), profileUniqueId: byId('profile-unique-id'), profileAvatar: byId('profile-avatar'), railProfileInitials: byId('rail-profile-initials'),
         railButtons: [byId('nav-home'), byId('nav-inbox'), byId('nav-discover')], sidebarPageButtons: [byId('sidebar-home'), byId('sidebar-friends'), byId('sidebar-inbox'), byId('sidebar-discover')],
@@ -39,7 +37,7 @@
         engine: null,
         store: null,
         cloud: null,
-        auth: { userId: null, email: null, isPasswordRecovery: false },
+        auth: { userId: null, email: null },
         profile: null,
         rooms: [],
         messagesByRoom: new Map(),
@@ -62,7 +60,6 @@
         profileSaveQueued: false,
         members: [],
         peopleRoomId: null,
-        authMode: 'sign-in',
         reconcilePromise: Promise.resolve(),
         roomLoadToken: 0,
         commandItems: [],
@@ -434,30 +431,16 @@
 
     window.addEventListener('relay-maintenance', (event) => showMaintenance(event.detail));
 
-    function showAuth(mode = 'sign-in', message = '') {
+    function showAuth(_mode = 'sign-in', message = '') {
         if (maintenanceBlocked && state.auth.userId) return;
         leaveMaintenance();
-        state.authMode = mode;
         dom.auth.hidden = false;
         dom.app.hidden = true;
-        dom.authSignInForm.hidden = mode !== 'sign-in';
-        dom.authSignUpForm.hidden = mode !== 'sign-up';
-        dom.authRecoveryForm.hidden = mode !== 'recovery';
-        dom.authNewPasswordForm.hidden = mode !== 'new-password';
-        const copy = {
-            'sign-in': ['Welcome to Relay', 'Sign in to continue to your rooms and messages.'],
-            'sign-up': ['Create your Relay account', 'An account keeps your rooms, messages, and friends connected across devices.'],
-            recovery: ['Reset your password', 'We will send a secure recovery link if an account exists for the address.'],
-            'new-password': ['Choose a new password', 'Finish account recovery before returning to Relay.']
-        }[mode] ?? ['Welcome to Relay', 'Sign in to continue.'];
-        dom.authTitle.textContent = copy[0];
-        dom.authCopy.textContent = copy[1];
+        dom.authSignInForm.hidden = false;
+        dom.authTitle.textContent = 'Welcome to Relay';
+        dom.authCopy.textContent = 'Continue with Google to reach your rooms and messages.';
         setAuthAlert(message);
-        const target = mode === 'sign-up' ? dom.googleSignUp
-            : mode === 'recovery' ? dom.recoveryEmail
-                : mode === 'new-password' ? dom.newPassword
-                    : dom.signInEmail;
-        window.setTimeout(() => target?.focus(), 0);
+        window.setTimeout(() => dom.googleSignIn?.focus(), 0);
     }
 
     function showApp() {
@@ -2342,18 +2325,14 @@
     }
 
     async function reconcileAuth(snapshot) {
-        const next = snapshot ?? { userId: null, isAnonymous: false, email: null, isPasswordRecovery: false };
+        const next = snapshot ?? { userId: null, isAnonymous: false, email: null };
         await state.cloud?.unsubscribe().catch(() => {});
         stopHeartbeat();
-        state.auth = { userId: next.userId ?? null, email: next.email ?? null, isPasswordRecovery: Boolean(next.isPasswordRecovery) };
-        if (state.auth.isPasswordRecovery) {
-            showAuth('new-password');
-            return;
-        }
+        state.auth = { userId: next.userId ?? null, email: next.email ?? null };
         if (!state.auth.userId || next.isAnonymous) {
             leaveMaintenance();
             clearAppState();
-            showAuth('sign-in', next.isAnonymous ? 'This browser session is no longer supported. Sign in or create an account.' : '');
+            showAuth('sign-in', next.isAnonymous ? 'This browser session is no longer supported. Continue with Google.' : '');
             return;
         }
         try {
@@ -3192,8 +3171,9 @@
         dom.profileForm.querySelector('#platform-maintenance-panel')?.remove();
         if (state.isSiteAdmin) dom.platformAdminPanel.after(renderMaintenancePanel());
         updateAccountDeletionControl();
+        dom.profileForm.querySelector('#legacy-non-google-purge-panel')?.remove();
+        if (state.siteRole === 'owner') dom.profileForm.append(renderLegacyNonGooglePurgePanel());
         if (!dom.profileDialog.open) dom.profileDialog.showModal();
-        void refreshGoogleLinkControl();
         if (state.isSiteAdmin) void loadPlatformAdmins();
     }
 
@@ -3507,21 +3487,6 @@
         }, 550);
     }
 
-    async function refreshGoogleLinkControl() {
-        const control = byId('profile-link-google');
-        if (!control) return;
-        control.hidden = false;
-        try {
-            if (typeof state.cloud?.hasGoogleIdentity === 'function') {
-                control.hidden = await state.cloud.hasGoogleIdentity();
-            }
-        } catch {
-            // Keep the action available if identity lookup is temporarily
-            // unavailable; the provider flow will still validate the request.
-            control.hidden = false;
-        }
-    }
-
     async function saveProfile() {
         if (state.profileSaveInFlight) {
             state.profileSaveQueued = true;
@@ -3650,6 +3615,82 @@
             ]), element('h4', { text: 'QA exceptions' }), identifier,
             button('Add QA tester', 'small-button', () => void act('qa_add', { unique_id: identifier.value.trim().toUpperCase() })), exceptions, audit);
         void act('inspect');
+        return panel;
+    }
+
+    function renderLegacyNonGooglePurgePanel() {
+        const panel = element('section', { id: 'legacy-non-google-purge-panel', className: 'app-connection-panel profile-danger-zone' });
+        const status = element('p', { className: 'field-help', role: 'status', text: 'Checking legacy account data…' });
+        const details = element('p', { className: 'field-help' });
+        const phrase = element('input', { ariaLabel: 'Permanent legacy account purge confirmation', placeholder: 'Confirmation phrase', autocomplete: 'off', spellcheck: 'false' });
+        const acknowledge = element('input', { type: 'checkbox', ariaLabel: 'Acknowledge permanent legacy account deletion' });
+        const acknowledgeLabel = element('label', { className: 'switch-row' }, [acknowledge, element('span', { text: 'I understand this permanently removes eligible legacy non-Google accounts.' })]);
+        const action = button('Permanently purge legacy accounts', 'button danger', () => void purge(), { disabled: true });
+        let summary = null;
+        let busy = false;
+        const confirmation = () => 'PURGE ' + (summary?.eligibleAccounts ?? 0) + ' LEGACY ACCOUNTS';
+        const updateAction = () => {
+            action.disabled = busy || !summary?.eligibleAccounts || acknowledge.checked !== true || phrase.value.trim() !== confirmation();
+        };
+        const render = (next) => {
+            summary = next;
+            const eligible = Math.max(0, Number(next?.eligibleAccounts) || 0);
+            if (!eligible) {
+                status.textContent = 'No legacy non-Google accounts remain.';
+                details.textContent = 'Google accounts are not included in this action.';
+                phrase.hidden = true;
+                acknowledgeLabel.hidden = true;
+                action.hidden = true;
+                return;
+            }
+            status.textContent = eligible + ' legacy non-Google account' + (eligible === 1 ? '' : 's') + ' are eligible for permanent removal.';
+            details.textContent = (Math.max(0, Number(next?.authoredMessages) || 0)) + ' authored message' + (Number(next?.authoredMessages) === 1 ? '' : 's') + ' will be removed and ' + (Math.max(0, Number(next?.roomsToClose) || 0)) + ' room' + (Number(next?.roomsToClose) === 1 ? '' : 's') + ' will be closed. Type “' + confirmation() + '” to enable this action.';
+            phrase.hidden = false;
+            acknowledgeLabel.hidden = false;
+            action.hidden = false;
+            updateAction();
+        };
+        const refresh = async () => {
+            try { render(await state.cloud.request('legacy_non_google_purge_status')); }
+            catch (error) { status.textContent = errorMessage(error); details.textContent = ''; action.disabled = true; }
+        };
+        const purge = async () => {
+            if (busy || !summary?.eligibleAccounts) return;
+            const count = summary.eligibleAccounts;
+            if (!window.confirm('Permanently remove ' + count + ' legacy non-Google Relay account' + (count === 1 ? '' : 's') + ', delete their authored messages, and close their affected rooms? Google accounts are not included.')) return;
+            busy = true;
+            updateAction();
+            status.textContent = 'Permanently removing legacy accounts…';
+            try {
+                const result = await state.cloud.request('purge_legacy_non_google_accounts', {
+                    expectedCount: count,
+                    confirmation: confirmation(),
+                    confirmed: true
+                });
+                status.textContent = (Number(result?.purgedAccounts) || 0) + ' account' + (Number(result?.purgedAccounts) === 1 ? '' : 's') + ' permanently removed.';
+                details.textContent = (Number(result?.messagesRemoved) || 0) + ' authored message' + (Number(result?.messagesRemoved) === 1 ? '' : 's') + ' removed; ' + (Number(result?.roomsClosed) || 0) + ' room' + (Number(result?.roomsClosed) === 1 ? '' : 's') + ' closed. Remaining eligible accounts: ' + (Number(result?.remainingAccounts) || 0) + '.';
+                phrase.value = '';
+                acknowledge.checked = false;
+                await refresh();
+            } catch (error) {
+                status.textContent = errorMessage(error);
+            } finally {
+                busy = false;
+                updateAction();
+            }
+        };
+        phrase.addEventListener('input', updateAction);
+        acknowledge.addEventListener('change', updateAction);
+        panel.append(
+            element('h3', { text: 'Legacy non-Google account purge' }),
+            element('p', { className: 'field-help', text: 'Owner-only. This is irreversible in Relay. Legacy accounts are hard-deleted; Google accounts are excluded.' }),
+            status,
+            details,
+            phrase,
+            acknowledgeLabel,
+            action
+        );
+        void refresh();
         return panel;
     }
 
@@ -4270,39 +4311,6 @@
         item.action();
     }
 
-    async function signIn() {
-        const email = normalizeText(dom.signInEmail.value);
-        const password = dom.signInPassword.value;
-        if (!email || !password) { setAuthAlert('Enter your email and password.'); return; }
-        try { await state.cloud.signInWithPassword(email, password); setAuthAlert('Signing in…'); }
-        catch (error) { setAuthAlert(errorMessage(error)); }
-    }
-
-    async function signUp() {
-        await signInGoogle();
-    }
-
-    async function sendRecovery() {
-        const email = normalizeText(dom.recoveryEmail.value);
-        if (!email) { setAuthAlert('Enter the email address for your account.'); return; }
-        try { await state.cloud.requestPasswordReset(email, window.location.origin + window.location.pathname); setAuthAlert('If that account exists, a recovery link is on its way.'); }
-        catch (error) { setAuthAlert(errorMessage(error)); }
-    }
-
-    async function finishPasswordRecovery() {
-        const password = dom.newPassword.value;
-        const confirmation = dom.newPasswordConfirm.value;
-        const issue = passwordError(password);
-        if (issue) { setAuthAlert(issue); return; }
-        if (password !== confirmation) { setAuthAlert('The password confirmation does not match.'); return; }
-        try {
-            await state.cloud.setPassword(password);
-            dom.newPassword.value = '';
-            dom.newPasswordConfirm.value = '';
-            await queueReconcile(state.cloud.getAuthState());
-        } catch (error) { setAuthAlert(errorMessage(error)); }
-    }
-
     async function signInGoogle() {
         try { await state.cloud.signInWithGoogle(window.location.origin + window.location.pathname); }
         catch (error) { setAuthAlert(errorMessage(error)); }
@@ -4313,24 +4321,10 @@
         catch (error) { dom.profileError.textContent = errorMessage(error); }
     }
 
-    async function linkGoogle() {
-        try { await state.cloud.linkGoogleIdentity(window.location.origin + window.location.pathname); }
-        catch (error) { dom.profileError.textContent = errorMessage(error); }
-    }
-
     function bindEvents() {
         prepareNavigation();
         prepareProfileDialog();
-        dom.authSignInForm.addEventListener('submit', (event) => { event.preventDefault(); void signIn(); });
-        dom.authSignUpForm.addEventListener('submit', (event) => { event.preventDefault(); void signUp(); });
-        dom.authRecoveryForm.addEventListener('submit', (event) => { event.preventDefault(); void sendRecovery(); });
-        dom.authNewPasswordForm.addEventListener('submit', (event) => { event.preventDefault(); void finishPasswordRecovery(); });
-        dom.showSignUp.addEventListener('click', () => showAuth('sign-up'));
-        dom.showSignIn.addEventListener('click', () => showAuth('sign-in'));
-        dom.forgotPassword.addEventListener('click', () => showAuth('recovery'));
-        dom.backToSignIn.addEventListener('click', () => showAuth('sign-in'));
         dom.googleSignIn.addEventListener('click', () => void signInGoogle());
-        dom.googleSignUp.addEventListener('click', () => void signInGoogle());
 
         byId('nav-home').addEventListener('click', () => void selectRoute('home'));
         byId('nav-inbox').addEventListener('click', () => void selectRoute('inbox'));
@@ -4399,7 +4393,6 @@
             dom.profileDialog.close();
         });
         byId('profile-sign-out').addEventListener('click', () => void signOut());
-        byId('profile-link-google').addEventListener('click', () => void linkGoogle());
         byId('close-app-pairing-dialog').addEventListener('click', closeAppPairingDialog);
         byId('close-app-pairing-dialog-secondary').addEventListener('click', closeAppPairingDialog);
         byId('copy-app-pairing-code').addEventListener('click', () => void copyAppPairingCode());

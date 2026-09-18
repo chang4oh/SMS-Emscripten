@@ -17,6 +17,8 @@ const PROFILE_FIELDS = [
   'registered_at',
   'last_seen_at',
   'deletion_requested_at',
+  'non_google_login_archived_at',
+  'non_google_login_purge_started_at',
   'allow_nonfriend_dms',
   'social_links',
   'show_linked_accounts',
@@ -135,6 +137,181 @@ async function manageMaintenance(user: User, payload: Payload) {
   });
   if (error) throw new RequestError(400, 'Could not update maintenance. Check the Unique ID, notice (500 characters maximum), and duration (1–43200 minutes).');
   return data;
+}
+
+function legacyPurgeSummaryData(value: unknown) {
+  const summary = value && typeof value === 'object' ? value as Row : {};
+  const count = (key: string) => {
+    const number = Number(summary[key]);
+    return Number.isSafeInteger(number) && number >= 0 ? number : 0;
+  };
+  return {
+    eligibleAccounts: count('eligible_accounts'),
+    authoredMessages: count('authored_messages'),
+    roomsToClose: count('rooms_to_close'),
+    activeMembersInRoomsToClose: count('active_members_in_rooms_to_close'),
+  };
+}
+
+function hasGoogleIdentity(user: User | null | undefined) {
+  return Array.isArray(user?.identities) && user.identities.some((identity) => identity?.provider === 'google');
+}
+
+async function legacyNonGooglePurgeStatus(user: User) {
+  await requirePlatformOwner(user);
+  const { data, error } = await admin.rpc('legacy_non_google_purge_summary');
+  if (error || !data) throw new RequestError(503, 'Legacy-account purge status is temporarily unavailable.');
+  return legacyPurgeSummaryData(data);
+}
+
+async function releaseLegacyNonGooglePurge(userId: string, reason: string) {
+  const { error } = await admin.rpc('release_legacy_non_google_account_purge', {
+    p_user_id: userId,
+    p_error: reason,
+  });
+  if (error) console.error('Could not release a legacy-account purge claim.');
+}
+
+async function retryLegacyNonGooglePurge(userId: string, reason: string) {
+  const { error } = await admin.rpc('retry_legacy_non_google_account_purge', {
+    p_user_id: userId,
+    p_error: reason,
+  });
+  if (error) console.error('Could not retain a legacy-account purge claim for retry.');
+}
+
+async function removeLegacyPurgeStorage(userId: string) {
+  const pathsByBucket = new Map<string, Set<string>>();
+  const add = (bucket: string, path: string) => {
+    if (!bucket || !path) return;
+    const paths = pathsByBucket.get(bucket) ?? new Set<string>();
+    paths.add(path);
+    pathsByBucket.set(bucket, paths);
+  };
+
+  // Remove deterministic Relay images even when old Storage rows have no owner
+  // value. The purge preflight confirms there are no other candidate-owned
+  // objects; this keeps the account-deletion path scoped to Relay assets.
+  add('relay-images', 'profiles/' + userId + '/avatar.webp');
+  const { data: ownedRooms, error: roomsError } = await admin
+    .from('rooms')
+    .select('id')
+    .eq('created_by', userId);
+  if (roomsError) return false;
+  const roomIds = (ownedRooms ?? []).map((room: Row) => room.id).filter((id: unknown): id is string => typeof id === 'string' && UUID_PATTERN.test(id));
+  for (const roomId of roomIds) add('relay-images', 'servers/' + roomId + '/icon.webp');
+  for (const ids of Array.from({ length: Math.ceil(roomIds.length / 100) }, (_, index) => roomIds.slice(index * 100, index * 100 + 100))) {
+    if (!ids.length) continue;
+    const { data: channels, error: channelsError } = await admin
+      .from('room_channels')
+      .select('room_id,id')
+      .in('room_id', ids);
+    if (channelsError) return false;
+    for (const channel of channels ?? []) {
+      if (typeof channel?.room_id === 'string' && UUID_PATTERN.test(channel.room_id)
+        && typeof channel?.id === 'string' && UUID_PATTERN.test(channel.id)) {
+        add('relay-images', 'channels/' + channel.room_id + '/' + channel.id + '.webp');
+      }
+    }
+  }
+
+  for (const [bucket, paths] of pathsByBucket) {
+    const values = Array.from(paths);
+    for (let index = 0; index < values.length; index += 1000) {
+      const { error } = await admin.storage.from(bucket).remove(values.slice(index, index + 1000));
+      if (error) return false;
+    }
+  }
+  return true;
+}
+
+async function purgeLegacyNonGoogleCandidate(userId: string) {
+  const outcome = { purged: 0, skipped: 0, failed: 0, messagesRemoved: 0, roomsClosed: 0 };
+  const current = await admin.auth.admin.getUserById(userId);
+  if (current.error || !current.data.user) {
+    await retryLegacyNonGooglePurge(userId, 'Identity check needs a retry.');
+    outcome.failed = 1;
+    return outcome;
+  }
+  if (hasGoogleIdentity(current.data.user)) {
+    await releaseLegacyNonGooglePurge(userId, 'Google identity detected before purge.');
+    outcome.skipped = 1;
+    return outcome;
+  }
+  if (!await removeLegacyPurgeStorage(userId)) {
+    await retryLegacyNonGooglePurge(userId, 'Storage cleanup needs a retry.');
+    outcome.failed = 1;
+    return outcome;
+  }
+
+  const { data: prepared, error: prepareError } = await admin.rpc('prepare_legacy_non_google_account_purge', {
+    p_user_id: userId,
+  });
+  if (prepareError) {
+    await retryLegacyNonGooglePurge(userId, 'Database preparation needs a retry.');
+    outcome.failed = 1;
+    return outcome;
+  }
+  if (!prepared?.ready) {
+    outcome.skipped = 1;
+    return outcome;
+  }
+
+  // The database phase locks the Auth row while it runs. Check once more at
+  // the last possible point so an identity that became Google-capable is never
+  // hard-deleted by this legacy-only action.
+  const finalCheck = await admin.auth.admin.getUserById(userId);
+  if (finalCheck.error || !finalCheck.data.user) {
+    await retryLegacyNonGooglePurge(userId, 'Final identity check needs a retry.');
+    outcome.failed = 1;
+    return outcome;
+  }
+  if (hasGoogleIdentity(finalCheck.data.user)) {
+    await releaseLegacyNonGooglePurge(userId, 'Google identity detected before final deletion.');
+    outcome.skipped = 1;
+    return outcome;
+  }
+
+  const { error: deleteError } = await admin.auth.admin.deleteUser(userId);
+  if (deleteError) {
+    await retryLegacyNonGooglePurge(userId, 'Authentication deletion needs a retry.');
+    outcome.failed = 1;
+    return outcome;
+  }
+  outcome.purged = 1;
+  outcome.messagesRemoved = Math.max(0, Number(prepared.messages_removed) || 0);
+  outcome.roomsClosed = Math.max(0, Number(prepared.rooms_closed) || 0);
+  return outcome;
+}
+
+async function purgeLegacyNonGoogleAccounts(user: User, payload: Payload) {
+  await requirePlatformOwner(user);
+  const before = await legacyNonGooglePurgeStatus(user);
+  if (before.eligibleAccounts === 0) {
+    return { ...before, purgedAccounts: 0, skippedAccounts: 0, failedAccounts: 0, messagesRemoved: 0, roomsClosed: 0, remainingAccounts: 0 };
+  }
+  if (!Number.isSafeInteger(payload.expectedCount) || payload.expectedCount !== before.eligibleAccounts) {
+    throw new RequestError(409, 'The legacy account count changed. Review the current total before trying again.');
+  }
+  if (payload.confirmed !== true || payload.confirmation !== 'PURGE ' + before.eligibleAccounts + ' LEGACY ACCOUNTS') {
+    throw new RequestError(400, 'Type the requested confirmation and acknowledge permanent deletion.');
+  }
+
+  const { data: claimed, error: claimError } = await admin.rpc('claim_legacy_non_google_account_purges', { p_limit: 100 });
+  if (claimError) throw new RequestError(503, 'Legacy-account purge preparation is temporarily unavailable.');
+  const result = { purgedAccounts: 0, skippedAccounts: 0, failedAccounts: 0, messagesRemoved: 0, roomsClosed: 0 };
+  for (const row of Array.isArray(claimed) ? claimed : []) {
+    const userId = typeof row?.account_id === 'string' && UUID_PATTERN.test(row.account_id) ? row.account_id : null;
+    if (!userId) continue;
+    const outcome = await purgeLegacyNonGoogleCandidate(userId);
+    result.purgedAccounts += outcome.purged;
+    result.skippedAccounts += outcome.skipped;
+    result.failedAccounts += outcome.failed;
+    result.messagesRemoved += outcome.messagesRemoved;
+    result.roomsClosed += outcome.roomsClosed;
+  }
+  const after = await legacyNonGooglePurgeStatus(user);
+  return { ...result, remainingAccounts: after.eligibleAccounts };
 }
 
 function allowedOrigin(origin: string | null) {
@@ -354,7 +531,7 @@ function publicProfile(profile: Row, includePrivateOptions = false) {
   // During the private retention hold, an account is no longer a public Relay
   // identity. The raw profile is retained only for the scheduled purge and is
   // never exposed through a roster, lookup, friend, or direct-message view.
-  if (profile.deletion_requested_at) {
+  if (profile.deletion_requested_at || profile.non_google_login_archived_at || profile.non_google_login_purge_started_at) {
     return {
       unique_id: null,
       display_name: 'Deleted account',
@@ -533,6 +710,8 @@ async function profileForUniqueId(uniqueId: string) {
     .select(PROFILE_FIELDS)
     .eq('unique_id', uniqueId)
     .is('deletion_requested_at', null)
+    .is('non_google_login_archived_at', null)
+    .is('non_google_login_purge_started_at', null)
     .maybeSingle();
   if (error) throw new RequestError(500, 'Could not load that profile.');
   return data as Row | null;
@@ -548,6 +727,8 @@ async function profileForFriendIdentifier(value: unknown) {
     .select(PROFILE_FIELDS)
     .eq('display_name_key', identifier.toLowerCase())
     .is('deletion_requested_at', null)
+    .is('non_google_login_archived_at', null)
+    .is('non_google_login_purge_started_at', null)
     .maybeSingle();
   if (error) throw new RequestError(500, 'Could not find that person.');
   return data as Row | null;
@@ -2482,6 +2663,12 @@ async function removeAiUser(user: User, payload: Payload) {
 async function requirePlatformAccess(user: User) {
   const { data, error } = await admin.rpc('platform_access_status', { p_user_id: user.id });
   if (error || !data) throw new RequestError(503, 'Account safety checks are unavailable.');
+  if (data.legacy_purge_in_progress) {
+    throw new RequestError(403, 'This legacy Relay account is being permanently removed. Sign in with Google to create a new Relay account after removal finishes.');
+  }
+  if (data.archived_non_google_login) {
+    throw new RequestError(403, 'This non-Google Relay account has been archived. Sign in with Google to use Relay.');
+  }
   if (data.blocked) throw new RequestError(403, 'Your account is suspended or banned. Contact a platform administrator for review.');
 }
 
@@ -2970,6 +3157,8 @@ Deno.serve(async (request) => {
     }
 
     switch (action) {
+      case 'legacy_non_google_purge_status': return json(request, await legacyNonGooglePurgeStatus(user));
+      case 'purge_legacy_non_google_accounts': return json(request, await purgeLegacyNonGoogleAccounts(user, payload));
       case 'maintenance_control': return json(request, await manageMaintenance(user, payload));
       case 'platform_safety': return json(request, await platformSafety(user, payload));
       case 'delete_channel': return json(request, await deleteChannel(user, payload));

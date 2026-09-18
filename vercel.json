@@ -11,6 +11,7 @@
     { "src": "styles.css", "use": "@vercel/static" },
     { "src": "relay.css", "use": "@vercel/static" },
     { "src": "relay-icon.svg", "use": "@vercel/static" },
+    { "src": "favicon.png", "use": "@vercel/static" },
     { "src": "relay_core.js", "use": "@vercel/static" },
     { "src": "relay_core.wasm", "use": "@vercel/static" }
   ],

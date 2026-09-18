@@ -55,6 +55,7 @@ if (EMSCRIPTEN)
             styles.css
             relay.css
             relay-icon.svg
+            favicon.png
     )
 
     set(WEB_ASSET_OUTPUTS)

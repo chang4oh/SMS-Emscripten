@@ -9,13 +9,16 @@ const worker = read('supabase/functions/relay-account-maintenance/index.ts');
 const extract = (source, name) => stripTypeScriptTypes(source.match(new RegExp(`async function ${name}\\([^]*?\\n}`))[0]);
 class RequestError extends Error { constructor(status, message) { super(message); this.status = status; } }
 
-test('Google always requests account selection; registration has no password inputs', () => {
+test('Google always requests account selection; Relay exposes no non-Google sign-in or recovery UI', () => {
     assert.match(read('cloud.js'), /queryParams: \{ prompt: 'select_account' \}/);
-    assert.match(read('cloud.js'), /New Relay accounts use Google/);
     const html = read('index.html');
-    assert.doesNotMatch(html, /id="auth-sign-up-(email|password|password-confirm)"/);
-    assert.match(html, /id="auth-google-sign-up"/);
-    assert.match(html, /id="auth-sign-in-password"/);
+    assert.match(html, /id="auth-google-sign-in"/);
+    assert.doesNotMatch(html, /id="auth-sign-in-(email|password|submit)"/);
+    assert.doesNotMatch(html, /id="auth-(sign-up|recovery|new-password)/);
+    assert.doesNotMatch(html, /id="auth-google-sign-up"/);
+    for (const source of [read('cloud.js'), read('relay-app.js')]) {
+        assert.doesNotMatch(source, /signInWithPassword|signUpWithPassword|requestPasswordReset|setPassword|linkGoogleIdentity|hasGoogleIdentity/);
+    }
 });
 test('deletion retires identity only after retention request succeeds', async () => {
     for (const result of [{ started: true }, { started: true, already_pending: true }]) {

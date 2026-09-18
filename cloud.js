@@ -1,8 +1,7 @@
 (() => {
     const PROFILE_PREPARING = /account profile is still being prepared/i;
-    const MANUAL_LINKING_DISABLED = /manual\s+link/i;
     const REALTIME_READY_TIMEOUT_MS = 12_000;
-    const ACCOUNT_ONLY_ACCESS = 'This browser session is no longer supported. Please sign in or create an account.';
+    const ACCOUNT_ONLY_ACCESS = 'This browser session is no longer supported. Continue with Google.';
 
     const wait = (milliseconds) => new Promise((resolve) => window.setTimeout(resolve, milliseconds));
 
@@ -83,13 +82,6 @@
         return event;
     }
 
-    function accountLinkingError(error) {
-        if (MANUAL_LINKING_DISABLED.test(String(error?.message ?? error ?? ''))) {
-            return new Error('Google account linking is not enabled yet. Turn on Manual Linking in Supabase Auth, then try again.');
-        }
-        return error;
-    }
-
     function isAnonymousUser(user) {
         return user?.is_anonymous === true || user?.app_metadata?.provider === 'anonymous';
     }
@@ -100,35 +92,13 @@
         return error;
     }
 
-    function signUpOptions(options) {
-        const value = typeof options === 'string' ? { redirectTo: options } : (options ?? {});
-        const redirectTo = value.emailRedirectTo ?? value.redirectTo ?? window.location.origin;
-        const normalized = {};
-
-        if (typeof redirectTo === 'string' && redirectTo.trim()) {
-            normalized.emailRedirectTo = redirectTo;
-        }
-        if (value.data && typeof value.data === 'object' && !Array.isArray(value.data)) {
-            normalized.data = value.data;
-        }
-        if (typeof value.captchaToken === 'string' && value.captchaToken) {
-            normalized.captchaToken = value.captchaToken;
-        }
-        if (typeof value.channel === 'string' && value.channel) {
-            normalized.channel = value.channel;
-        }
-
-        return normalized;
-    }
-
-    function authSnapshot(session, event = 'INITIAL_SESSION', isPasswordRecovery = false) {
+    function authSnapshot(session, event = 'INITIAL_SESSION') {
         const user = session?.user ?? null;
         return {
             event,
             userId: user?.id ?? null,
             isAnonymous: isAnonymousUser(user),
             email: user?.email ?? null,
-            isPasswordRecovery,
             session: session ?? null
         };
     }
@@ -144,7 +114,6 @@
         #authListeners = new Set();
         #session = null;
         #connected = false;
-        #passwordRecovery = false;
         #clientSessionId = cloudUuid();
 
         constructor(config) {
@@ -160,7 +129,7 @@
         }
 
         getAuthState() {
-            return authSnapshot(this.#session, 'INITIAL_SESSION', this.#passwordRecovery);
+            return authSnapshot(this.#session, 'INITIAL_SESSION');
         }
 
         onAuthChange(listener) {
@@ -177,16 +146,9 @@
                 event = 'SIGNED_OUT';
                 session = null;
             }
-            if (event === 'PASSWORD_RECOVERY') this.#passwordRecovery = true;
-            // Supabase can emit SIGNED_IN again while a recovery session is being
-            // restored. Keep the recovery state latched until the password change
-            // succeeds (which emits USER_UPDATED) or the user signs out.
-            if (event === 'SIGNED_OUT' || event === 'USER_UPDATED') {
-                this.#passwordRecovery = false;
-            }
             this.#session = session ?? null;
             this.#connected = Boolean(session);
-            const snapshot = authSnapshot(this.#session, event, this.#passwordRecovery);
+            const snapshot = authSnapshot(this.#session, event);
             for (const listener of this.#authListeners) {
                 try {
                     listener(snapshot);
@@ -270,7 +232,7 @@
             }
 
             this.#publishAuth('INITIAL_SESSION', session);
-            return authSnapshot(session, 'INITIAL_SESSION', this.#passwordRecovery);
+            return authSnapshot(session, 'INITIAL_SESSION');
         }
 
         async bootstrap() {
@@ -385,47 +347,6 @@
             return this.request('heartbeat', { clientSessionId: this.#clientSessionId });
         }
 
-        async setPassword(password) {
-            const client = this.#createClient();
-            await this.#requireRegisteredSession(client, 'Please sign in before changing your password.');
-            const { error } = await client.auth.updateUser({ password });
-            if (error) throw error;
-            this.#passwordRecovery = false;
-            return { updated: true };
-        }
-
-        async requestPasswordReset(email, redirectTo = window.location.origin) {
-            const client = this.#createClient();
-            const { error } = await client.auth.resetPasswordForEmail(email, { redirectTo });
-            if (error) throw error;
-            return { requested: true };
-        }
-
-        async signInWithPassword(email, password) {
-            const client = this.#createClient();
-            const { data, error } = await client.auth.signInWithPassword({ email, password });
-            if (error || !data.session) throw error ?? new Error('Could not sign in.');
-            if (isAnonymousUser(data.session.user)) {
-                return this.#rejectAnonymousSession(client);
-            }
-            return authSnapshot(data.session, 'SIGNED_IN');
-        }
-
-        async signUpWithPassword(email, password, options = {}) {
-            throw new Error('New Relay accounts use Google. Choose Continue with Google.');
-        }
-
-        async linkGoogleIdentity(redirectTo = window.location.origin) {
-            const client = this.#createClient();
-            await this.#requireRegisteredSession(client, 'Please sign in before connecting Google.');
-            const { data, error } = await client.auth.linkIdentity({
-                provider: 'google',
-                options: { redirectTo }
-            });
-            if (error) throw accountLinkingError(error);
-            return data;
-        }
-
         async signInWithGoogle(redirectTo = window.location.origin) {
             const client = this.#createClient();
             const { data: current, error: currentError } = await client.auth.getSession();
@@ -447,13 +368,6 @@
             const { error } = await client.auth.signOut();
             if (error) throw error;
             this.#publishAuth('SIGNED_OUT', null);
-        }
-
-        async hasGoogleIdentity() {
-            const client = this.#createClient();
-            const { data, error } = await client.auth.getUserIdentities();
-            if (error) throw error;
-            return (data?.identities ?? []).some((identity) => identity?.provider === 'google');
         }
 
         createRoom(payload) {

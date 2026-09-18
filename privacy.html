@@ -6,6 +6,7 @@
     <meta name="theme-color" content="#0b1020">
     <meta name="description" content="Relay privacy notice: how chat, account, and browser data are handled.">
     <title>Privacy notice — Relay</title>
+    <link rel="icon" type="image/png" sizes="32x32" href="favicon.png">
     <link rel="stylesheet" href="styles.css">
 </head>
 <body class="legal-page">
@@ -45,7 +46,7 @@
                     <li><strong>Profile information:</strong> a short Relay Unique ID, your display name, selected message color, account and activity timestamps, and prior display names when you change your name.</li>
                     <li><strong>Profile connections:</strong> HTTPS links you add are public, self-provided, and labeled unverified. You may opt in to showing that a verified Google sign-in is linked, without publishing your email or provider account identifier. Profile cards show friends and Servers shared with the viewer, not your complete relationship lists. Server Plugins and their chat-data permissions remain separate.</li>
                     <li><strong>Chat and room information:</strong> message text, message time, author display name and Unique ID, room names, room access settings, membership and moderation records, and room roles.</li>
-                    <li><strong>Account information:</strong> Supabase Auth processes the email and password or Google identity information you use to sign in. Relay may show the email associated with your account inside your account area.</li>
+                    <li><strong>Account information:</strong> Relay uses Google sign-in. Supabase Auth processes the Google identity information needed to establish your session. Relay may show the email associated with that Google account inside your account area.</li>
                     <li><strong>Service activity:</strong> a short-lived presence signal and recent activity time so Relay can show aggregate online counts and keep active sessions working.</li>
                     <li><strong>Ephemeral typing:</strong> current chat members may receive an “is typing” signal. You can opt in to share up to 240 characters of your unsent draft with that chat. Draft previews are temporary and are not saved as chat messages. Connected Apps approved by a host or moderator may separately receive short-lived typing and draft events within their granted permissions; those events use temporary service-side storage. An external app may retain data it receives under its own practices.</li>
                     <li><strong>Safety:</strong> Relay checks message rates, mention counts, repeated-link fingerprints, new-conversation rates, and profile-change timing. Temporary detection signals expire after one day and are removed by maintenance. Administrators can review suspension reasons and restore suspended accounts. Permanent email bans retain the associated email privately to prevent reuse, including after account deletion.</li>
@@ -68,13 +69,13 @@
             <section class="legal-section">
                 <h2>How the information is used and hosted</h2>
                 <p>Relay uses this information to create and join rooms, synchronize messages, apply room roles and bans, operate friends, deliver ephemeral typing signals, maintain account sessions, and calculate limited aggregate service metrics.</p>
-                <p>The Relay web application is hosted on Vercel. Cloud authentication, database records, real-time message delivery, and service functions are provided through Supabase. Google is involved only when you choose the Google sign-in path. Those services process information as needed to provide their parts of the service.</p>
+                <p>The Relay web application is hosted on Vercel. Cloud authentication, database records, real-time message delivery, and service functions are provided through Supabase. Google provides Relay’s account sign-in. Those services process information as needed to provide their parts of the service.</p>
             </section>
 
             <section class="legal-section">
                 <h2>Retention and room cleanup</h2>
                 <p>Messages are retained with their chat history. When a room becomes empty, Relay removes it from the active product and archives it. A room host can close a room, and a Relay site owner or administrator can close any room when needed, with an optional recorded reason. Closing or deleting a room removes it from the active product while retaining history and moderation records for safety and review.</p>
-                <p>Requesting account deletion hides your account and messages immediately and schedules permanent removal after a 30-day private retention period. Signing in with Google afterward creates a new account: it does not restore your previous messages, memberships, friends, or permissions. Servers with other members require ownership transfer or closure first. Platform ownership cannot be transferred through the app. Permanent email-ban records are retained separately for abuse prevention. Retired channel images and deleted-server icons are eligible for maintenance cleanup after a 30-day grace period.</p>
+                <p>Requesting account deletion hides your account and messages immediately and schedules permanent removal after a 30-day private retention period. Signing in with Google afterward creates a new account: it does not restore your previous messages, memberships, friends, or permissions. Servers with other members require ownership transfer or closure first. Platform ownership cannot be transferred through the app. Permanent email-ban records are retained separately for abuse prevention. Retired channel images and deleted-server icons are eligible for maintenance cleanup after a 30-day grace period. Legacy accounts that used a non-Google sign-in are permanently removed by the site owner, together with their authored messages; affected rooms are closed to preserve other participants’ records. Provider backups and operational logs follow their own retention schedules.</p>
             </section>
 
             <section class="legal-section">
@@ -84,7 +85,7 @@
 
             <section class="legal-section">
                 <h2>Security and changes</h2>
-                <p>Relay uses authenticated cloud requests and access checks to limit room data to the appropriate participants. No online service can guarantee absolute security, so keep your password private and avoid sending information you would not want other room participants or the service to retain.</p>
+                <p>Relay uses authenticated cloud requests and access checks to limit room data to the appropriate participants. No online service can guarantee absolute security, so keep private-room passwords private and avoid sending information you would not want other room participants or the service to retain.</p>
                 <p>If Relay’s data practices materially change—for example, by connecting an AI provider or changing retention behavior—this notice will be updated before or when the change is made available. The current version is always posted at this address.</p>
             </section>
         </div>
