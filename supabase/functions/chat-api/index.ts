@@ -410,6 +410,28 @@ function optionalBoolean(value: unknown, field: string) {
   return value;
 }
 
+// Platform directory requests are intentionally bounded. This endpoint is
+// privileged, but an owner/admin browsing a large Relay should still never
+// trigger an unbounded service-role query.
+function platformDirectoryPage(payload: Payload) {
+  const page = payload.page === undefined ? 0 : Number(payload.page);
+  const limit = payload.limit === undefined ? 25 : Number(payload.limit);
+  if (!Number.isSafeInteger(page) || page < 0 || page > 1000) {
+    throw new RequestError(400, 'Page is invalid.');
+  }
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) {
+    throw new RequestError(400, 'Page size must be between 1 and 50.');
+  }
+  return { page, limit, from: page * limit, to: page * limit + limit - 1 };
+}
+
+function platformDirectorySearch(value: unknown) {
+  const query = optionalText(value, 80);
+  // Avoid treating a search term as a wildcard pattern. The filtered field is
+  // fixed below; this simply keeps literal search behaviour predictable.
+  return query ? query.replace(/[%_]/g, '') : '';
+}
+
 function requiredBoolean(value: unknown, field: string) {
   if (typeof value !== 'boolean') throw new RequestError(400, field + ' must be true or false.');
   return value;
@@ -3030,6 +3052,147 @@ async function listPlatformAdmins(user: User) {
   };
 }
 
+function platformAccountStatus(profile: Row) {
+  if (profile.deletion_requested_at) return 'deletion_pending';
+  if (profile.non_google_login_archived_at || profile.non_google_login_purge_started_at) return 'retired';
+  if (profile.suspended_at) return 'suspended';
+  return 'active';
+}
+
+// This is intentionally a metadata directory, not a backdoor into private
+// conversations. Site administrators can locate every community server,
+// including private ones, and take a documented moderation action. Direct
+// conversations and message bodies remain outside the platform directory.
+async function listPlatformUsers(user: User, payload: Payload) {
+  const role = await requirePlatformAdmin(user);
+  const page = platformDirectoryPage(payload);
+  const search = platformDirectorySearch(payload.query);
+  const userFields = [
+    'user_id', 'unique_id', 'display_name', 'account_kind', 'created_at', 'last_seen_at',
+    'suspended_at', 'suspension_reason', 'deletion_requested_at',
+    'non_google_login_archived_at', 'non_google_login_purge_started_at',
+  ].join(', ');
+
+  let query = admin
+    .from('profiles')
+    .select(userFields, { count: 'exact' })
+    .order('created_at', { ascending: false })
+    .order('user_id', { ascending: false })
+    .range(page.from, page.to);
+
+  if (search) {
+    query = /^U-/i.test(search)
+      ? query.ilike('unique_id', '%' + search.toUpperCase() + '%')
+      : query.ilike('display_name', '%' + search + '%');
+  }
+  const { data: profiles, error, count } = await query;
+  if (error) throw new RequestError(500, 'Could not load the account directory.');
+
+  const userIds = (profiles ?? []).map((profile: Row) => profile.user_id);
+  const { data: grants, error: grantError } = userIds.length
+    ? await admin.from('site_admins').select('user_id, role').in('user_id', userIds)
+    : { data: [], error: null };
+  if (grantError) throw new RequestError(500, 'Could not load the account directory.');
+  const roleByUserId = new Map((grants ?? []).map((grant: Row) => [grant.user_id, grant.role]));
+  const users = (profiles ?? []).map((profile: Row) => ({
+    unique_id: profile.unique_id,
+    display_name: profile.display_name,
+    account_kind: profile.account_kind === 'registered' ? 'registered' : 'retired',
+    created_at: profile.created_at,
+    last_seen_at: profile.last_seen_at,
+    suspended_at: profile.suspended_at ?? null,
+    suspension_reason: profile.suspension_reason ?? null,
+    account_status: platformAccountStatus(profile),
+    site_role: roleByUserId.get(profile.user_id) ?? null,
+    is_self: profile.user_id === user.id,
+  }));
+
+  return {
+    site_role: role,
+    users,
+    pagination: {
+      page: page.page,
+      page_size: page.limit,
+      total: count ?? 0,
+      has_next: page.from + users.length < (count ?? 0),
+    },
+  };
+}
+
+async function listPlatformRooms(user: User, payload: Payload) {
+  const role = await requirePlatformAdmin(user);
+  const page = platformDirectoryPage(payload);
+  const search = platformDirectorySearch(payload.query);
+  const includeClosed = optionalBoolean(payload.includeClosed, 'Include closed servers') ?? false;
+  const roomFields = [
+    'id', 'name', 'access_mode', 'created_at', 'updated_at', 'archived_at', 'deleted_at',
+    'closed_at', 'closed_reason', 'closed_by',
+  ].join(', ');
+
+  let query = admin
+    .from('rooms')
+    .select(roomFields, { count: 'exact' })
+    .eq('room_kind', 'community')
+    .order('updated_at', { ascending: false })
+    .order('id', { ascending: false })
+    .range(page.from, page.to);
+  if (!includeClosed) query = query.is('archived_at', null).is('deleted_at', null);
+  if (search) query = query.ilike('name', '%' + search + '%');
+
+  const { data: rooms, error, count } = await query;
+  if (error) throw new RequestError(500, 'Could not load the server directory.');
+  const roomIds = (rooms ?? []).map((room: Row) => room.id);
+  const { data: memberships, error: membershipError } = roomIds.length
+    ? await admin
+      .from('room_members')
+      .select('room_id, user_id, role')
+      .in('room_id', roomIds)
+      .is('left_at', null)
+    : { data: [], error: null };
+  if (membershipError) throw new RequestError(500, 'Could not load the server directory.');
+
+  const memberCountByRoom = new Map<string, number>();
+  const hostByRoom = new Map<string, string>();
+  for (const membership of memberships ?? []) {
+    memberCountByRoom.set(membership.room_id, (memberCountByRoom.get(membership.room_id) ?? 0) + 1);
+    if (membership.role === 'owner') hostByRoom.set(membership.room_id, membership.user_id);
+  }
+  const hostIds = Array.from(new Set(hostByRoom.values()));
+  const { data: hosts, error: hostError } = hostIds.length
+    ? await admin.from('profiles').select('user_id, unique_id, display_name').in('user_id', hostIds)
+    : { data: [], error: null };
+  if (hostError) throw new RequestError(500, 'Could not load the server directory.');
+  const hostProfileById = new Map((hosts ?? []).map((profile: Row) => [profile.user_id, profile]));
+  const servers = (rooms ?? []).map((room: Row) => {
+    const host = hostProfileById.get(hostByRoom.get(room.id) ?? '');
+    const closed = Boolean(room.archived_at || room.deleted_at);
+    return {
+      id: room.id,
+      name: room.name,
+      access_mode: externalAccessMode(room.access_mode),
+      member_count: memberCountByRoom.get(room.id) ?? 0,
+      host_display_name: host?.display_name ?? 'Unavailable account',
+      host_unique_id: host?.unique_id ?? null,
+      created_at: room.created_at,
+      updated_at: room.updated_at,
+      closed_at: room.closed_at ?? room.deleted_at ?? room.archived_at ?? null,
+      closed_reason: room.closed_reason ?? null,
+      status: closed ? 'closed' : 'active',
+    };
+  });
+
+  return {
+    site_role: role,
+    servers,
+    pagination: {
+      page: page.page,
+      page_size: page.limit,
+      total: count ?? 0,
+      has_next: page.from + servers.length < (count ?? 0),
+    },
+  };
+}
+
 async function grantPlatformAdmin(user: User, payload: Payload) {
   await requirePlatformOwner(user);
   const target = await profileForUniqueId(requiredUniqueId(payload.uniqueId));
@@ -3270,6 +3433,10 @@ Deno.serve(async (request) => {
         return json(request, await revokeExternalAppConnection(user, payload));
       case 'platform_metrics':
         return json(request, await platformMetrics(user));
+      case 'list_platform_users':
+        return json(request, await listPlatformUsers(user, payload));
+      case 'list_platform_rooms':
+        return json(request, await listPlatformRooms(user, payload));
       case 'list_platform_admins':
         return json(request, await listPlatformAdmins(user));
       case 'grant_platform_admin':

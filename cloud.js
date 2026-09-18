@@ -500,6 +500,14 @@
             return this.request('platform_metrics');
         }
 
+        listPlatformUsers(options = {}) {
+            return this.request('list_platform_users', options);
+        }
+
+        listPlatformRooms(options = {}) {
+            return this.request('list_platform_rooms', options);
+        }
+
         listPlatformAdmins() {
             return this.request('list_platform_admins');
         }

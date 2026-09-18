@@ -381,6 +381,16 @@ kbd { border: 1px solid rgba(211, 220, 255, .17); border-radius: 4px; padding: 1
 .platform-admin-list { display: grid; gap: 4px; max-height: 180px; overflow: auto; }
 .platform-admin-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 37px; border-radius: 8px; padding: 4px 6px; background: rgba(255,255,255,.025); }
 .admin-assign { display: flex; gap: 7px; }.admin-assign input { min-width: 0; flex: 1; }.admin-assign .small-button { flex: 0 0 auto; }
+.platform-directory-panel h3 { margin: 0; font-size: .86rem; }
+.platform-directory-tabs, .platform-directory-controls, .platform-directory-pagination { display: flex; align-items: center; gap: 7px; }
+.platform-directory-tabs .small-button { min-width: 76px; }
+.platform-directory-controls input { min-width: 0; flex: 1; }
+.platform-directory-view { display: grid; gap: 8px; }
+.platform-directory-list { max-height: 266px; overflow: auto; }
+.platform-directory-row { min-height: 56px; }
+.platform-directory-row .content-row-actions { flex: 0 0 auto; }
+.platform-directory-pagination { justify-content: space-between; min-height: 28px; }
+.platform-directory-pagination .field-help { margin: 0; text-align: center; }
 .metrics-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin-top: 5px; }
 .metric-card { min-height: 78px; display: grid; align-content: center; gap: 5px; border: 1px solid var(--relay-line); border-radius: 12px; padding: 10px; background: rgba(0,0,0,.13); }
 .metric-card span { color: var(--relay-muted); font-size: .68rem; }.metric-card strong { font-size: 1.15rem; }.metric-card.wide { grid-column: 1 / -1; }
@@ -563,6 +573,8 @@ kbd { border: 1px solid rgba(211, 220, 255, .17); border-radius: 4px; padding: 1
     .modal-actions { flex-wrap: wrap; }
     .modal-actions .button { flex: 1 1 130px; }
     .admin-assign, .ai-user-create, .app-connection-create, .connected-app-create { grid-template-columns: 1fr; flex-direction: column; }
+    .platform-directory-controls { align-items: stretch; flex-wrap: wrap; }
+    .platform-directory-controls input { flex-basis: calc(100% - 70px); }
     .connected-app-permissions { grid-column: auto; }
     .connected-app-create > .small-button { justify-self: stretch; }
     .admin-assign .small-button { width: 100%; }

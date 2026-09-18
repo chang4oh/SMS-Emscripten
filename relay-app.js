@@ -3173,10 +3173,15 @@
         dom.platformAdminPanel.hidden = !state.isSiteAdmin;
         dom.platformAdminAssign.hidden = state.siteRole !== 'owner';
         dom.platformAdminList.replaceChildren();
-        dom.profileForm.querySelector('#platform-safety-panel')?.remove();
-        if (state.isSiteAdmin) dom.platformAdminPanel.after(renderPlatformSafetyPanel());
+        dom.profileForm.querySelector('#platform-directory-panel')?.remove();
+        let platformPanelAnchor = dom.platformAdminPanel;
+        if (state.isSiteAdmin) {
+            const directory = renderPlatformDirectoryPanel();
+            platformPanelAnchor.after(directory);
+            platformPanelAnchor = directory;
+        }
         dom.profileForm.querySelector('#platform-maintenance-panel')?.remove();
-        if (state.isSiteAdmin) dom.platformAdminPanel.after(renderMaintenancePanel());
+        if (state.isSiteAdmin) platformPanelAnchor.after(renderMaintenancePanel());
         updateAccountDeletionControl();
         dom.profileForm.querySelector('#legacy-non-google-purge-panel')?.remove();
         if (state.siteRole === 'owner') dom.profileForm.append(renderLegacyNonGooglePurgePanel());
@@ -3554,40 +3559,191 @@
         }
     }
 
-    function renderPlatformSafetyPanel() {
-        const panel = element('section', { id: 'platform-safety-panel', className: 'app-connection-panel' });
-        panel.append(element('h3', { text: 'Platform safety' }), element('p', { className: 'field-help', text: 'Suspend accounts indefinitely, review automatic spam suspensions, or permanently ban an account’s current email. Owner and self-actions are protected.' }));
-        const identifier = element('input', { ariaLabel: 'Account name or Unique ID to moderate', placeholder: 'Display name or Unique ID', maxLength: 40 });
-        const reason = element('input', { ariaLabel: 'Moderation reason', placeholder: 'Reason (optional)', maxLength: 240 });
+    function renderPlatformDirectoryPanel() {
+        const panel = element('section', { id: 'platform-directory-panel', className: 'app-connection-panel platform-directory-panel' });
         const error = element('p', { className: 'form-error', role: 'status' });
-        const list = element('div', { className: 'content-list' });
-        let busy = false;
-        const act = async (operation, target = identifier.value) => {
-            if (busy || !normalizeText(target)) return;
-            if (!window.confirm(operation === 'ban_email' ? 'Permanently ban this account and its current email from Relay? This is not undone by Unsuspend.' : operation === 'unsuspend' ? 'Restore this account’s access?' : 'Suspend this account indefinitely until an administrator reviews it?')) return;
-            busy = true;
-            try {
-                await state.cloud.request('platform_safety', { operation, identifier: target, reason: reason.value });
-                error.textContent = 'Updated.';
-                await refresh();
-            } catch (err) { error.textContent = errorMessage(err); }
-            finally { busy = false; }
+        const reason = element('input', { ariaLabel: 'Moderation reason', placeholder: 'Reason for a suspension, ban, or closure (optional)', maxLength: 240 });
+        const usersTab = button('Users', 'small-button primary', () => setView('users'), { ariaPressed: 'true' });
+        const serversTab = button('Servers', 'small-button', () => setView('servers'), { ariaPressed: 'false' });
+        const tabs = element('div', { className: 'platform-directory-tabs', role: 'group', ariaLabel: 'Platform directory' }, [usersTab, serversTab]);
+        const usersView = element('section', { className: 'platform-directory-view' });
+        const serversView = element('section', { className: 'platform-directory-view', hidden: true });
+        const userQuery = element('input', { type: 'search', ariaLabel: 'Search all Relay users', placeholder: 'Search by display name or Unique ID', maxLength: 80 });
+        const userSearch = button('Search', 'small-button', () => { usersPage = 0; void loadUsers(); });
+        const userList = element('div', { className: 'content-list platform-directory-list' });
+        const userPager = element('div', { className: 'platform-directory-pagination' });
+        const serverQuery = element('input', { type: 'search', ariaLabel: 'Search all Relay servers', placeholder: 'Search server name', maxLength: 80 });
+        const serverSearch = button('Search', 'small-button', () => { serversPage = 0; void loadServers(); });
+        const includeClosed = element('input', { type: 'checkbox', ariaLabel: 'Include closed servers' });
+        const includeClosedLabel = element('label', { className: 'switch-row compact-switch' }, [includeClosed, element('span', { text: 'Show closed servers' })]);
+        const serverList = element('div', { className: 'content-list platform-directory-list' });
+        const serverPager = element('div', { className: 'platform-directory-pagination' });
+        let view = 'users';
+        let usersPage = 0;
+        let serversPage = 0;
+        let usersBusy = false;
+        let serversBusy = false;
+
+        const onSearchKey = (event, reload) => {
+            if (event.key !== 'Enter') return;
+            event.preventDefault();
+            reload();
         };
-        const refresh = async () => {
+        userQuery.addEventListener('keydown', event => onSearchKey(event, () => { usersPage = 0; void loadUsers(); }));
+        serverQuery.addEventListener('keydown', event => onSearchKey(event, () => { serversPage = 0; void loadServers(); }));
+        includeClosed.addEventListener('change', () => { serversPage = 0; void loadServers(); });
+
+        const accountStatusLabel = account => ({
+            active: 'Active',
+            suspended: 'Suspended',
+            deletion_pending: 'Deletion pending',
+            retired: 'Retired',
+        })[account.account_status] ?? 'Unavailable';
+        const renderPager = (target, result, page, setPage, reload) => {
+            target.replaceChildren();
+            const pagination = result?.pagination ?? {};
+            const total = Math.max(0, Number(pagination.total) || 0);
+            const count = Array.isArray(result?.users) ? result.users.length : (result?.servers?.length ?? 0);
+            target.append(
+                button('Previous', 'small-button', () => { setPage(page - 1); reload(); }, { disabled: page <= 0 }),
+                element('span', { className: 'field-help', text: total ? (page * 25 + 1) + '–' + (page * 25 + count) + ' of ' + total : 'No matches' }),
+                button('Next', 'small-button', () => { setPage(page + 1); reload(); }, { disabled: !pagination.has_next })
+            );
+        };
+        const moderate = async (operation, account) => {
+            if (!account?.unique_id || usersBusy) return;
+            const message = operation === 'ban_email'
+                ? 'Permanently ban ' + account.display_name + ' and their current email from Relay? This cannot be undone by Unsuspend.'
+                : operation === 'unsuspend'
+                    ? 'Restore ' + account.display_name + ' to Relay?'
+                    : 'Suspend ' + account.display_name + ' indefinitely until an administrator reviews the account?';
+            if (!window.confirm(message)) return;
+            usersBusy = true;
             try {
-                const result = await state.cloud.request('platform_safety', { operation: 'list' });
-                list.replaceChildren();
-                if (!result.accounts?.length) list.append(element('p', { text: 'No suspended accounts.' }));
-                for (const account of result.accounts ?? []) {
-                    const row = element('article', { className: 'content-row' });
-                    row.append(element('div', { className: 'content-row-copy' }, [element('strong', { text: account.display_name }), element('small', { text: account.unique_id + ' · ' + (account.suspension_reason || 'Platform moderation') + (account.email_banned ? ' · Email permanently banned' : '') })]));
-                    if (!account.email_banned) row.append(button('Unsuspend', 'small-button', () => void act('unsuspend', account.unique_id)));
-                    list.append(row);
+                await state.cloud.request('platform_safety', { operation, identifier: account.unique_id, reason: reason.value });
+                error.textContent = operation === 'ban_email' ? 'Account suspended and current email banned.' : 'Account updated.';
+                await loadUsers(true);
+            } catch (requestError) { error.textContent = errorMessage(requestError); }
+            finally { usersBusy = false; }
+        };
+        const closeServer = async server => {
+            if (!server?.id || serversBusy || server.status === 'closed') return;
+            if (!window.confirm('Close ' + server.name + ' for every member? The room remains retained for safety and review.')) return;
+            serversBusy = true;
+            try {
+                await state.cloud.closeRoomAsPlatformAdmin({ roomId: server.id, reason: normalizeText(reason.value) || null });
+                error.textContent = 'Server closed.';
+                const localRoom = state.rooms.find(room => room.remoteId === server.id);
+                if (localRoom) {
+                    state.rooms = state.rooms.filter(room => room.id !== localRoom.id);
+                    await state.store.removeRoom(localRoom.id);
+                    if (activeRoom()?.id === localRoom.id) {
+                        stopTyping(localRoom, activeChannel(localRoom));
+                        clearRoomConversationState(localRoom.id);
+                        state.activeRoomId = null;
+                        state.activeChannelId = null;
+                        await selectRoute('home');
+                    } else renderAll();
                 }
-            } catch (err) { error.textContent = errorMessage(err); }
+                await loadServers(true);
+            } catch (requestError) { error.textContent = errorMessage(requestError); }
+            finally { serversBusy = false; }
         };
-        panel.append(identifier, reason, element('div', { className: 'modal-actions' }, [button('Suspend', 'button danger', () => void act('suspend')), button('Unsuspend', 'button secondary', () => void act('unsuspend')), button('Ban email permanently', 'button danger', () => void act('ban_email'))]), error, list);
-        void refresh();
+        const renderUsers = result => {
+            userList.replaceChildren();
+            const accounts = result?.users ?? [];
+            if (!accounts.length) userList.append(element('p', { className: 'field-help', text: 'No Relay accounts match this search.' }));
+            for (const account of accounts) {
+                const row = element('article', { className: 'content-row platform-directory-row' });
+                const details = [account.unique_id, accountStatusLabel(account)];
+                if (account.site_role) details.push(account.site_role === 'owner' ? 'Site owner' : 'Admin');
+                if (account.suspension_reason) details.push(account.suspension_reason);
+                row.append(element('div', { className: 'content-row-copy' }, [
+                    element('strong', { text: account.display_name }),
+                    element('small', { text: details.join(' · ') }),
+                ]));
+                const actions = element('div', { className: 'content-row-actions' });
+                const protectedAccount = account.is_self || account.site_role === 'owner' || account.account_status === 'deletion_pending' || account.account_status === 'retired';
+                if (protectedAccount) actions.append(element('small', { className: 'field-help', text: account.is_self || account.site_role === 'owner' ? 'Protected' : accountStatusLabel(account) }));
+                else {
+                    actions.append(button(account.account_status === 'suspended' ? 'Unsuspend' : 'Suspend', account.account_status === 'suspended' ? 'small-button' : 'small-button danger', () => void moderate(account.account_status === 'suspended' ? 'unsuspend' : 'suspend', account)));
+                    actions.append(button('Ban email', 'small-button danger', () => void moderate('ban_email', account)));
+                }
+                row.append(actions);
+                userList.append(row);
+            }
+        };
+        const renderServers = result => {
+            serverList.replaceChildren();
+            const servers = result?.servers ?? [];
+            if (!servers.length) serverList.append(element('p', { className: 'field-help', text: 'No community servers match this search.' }));
+            for (const server of servers) {
+                const visibility = server.access_mode === 'private' ? 'Private server' : 'Public server';
+                const memberLabel = Math.max(0, Number(server.member_count) || 0) + ' member' + (Number(server.member_count) === 1 ? '' : 's');
+                const details = [visibility, memberLabel, 'Host: ' + server.host_display_name];
+                if (server.status === 'closed') details.push('Closed');
+                if (server.closed_reason) details.push(server.closed_reason);
+                const row = element('article', { className: 'content-row platform-directory-row' });
+                row.append(element('div', { className: 'content-row-copy' }, [
+                    element('strong', { text: server.name }),
+                    element('small', { text: details.join(' · ') }),
+                ]));
+                const actions = element('div', { className: 'content-row-actions' });
+                if (server.status === 'active') actions.append(button('Close server', 'small-button danger', () => void closeServer(server)));
+                else actions.append(element('small', { className: 'field-help', text: 'Closed' }));
+                row.append(actions);
+                serverList.append(row);
+            }
+        };
+        const loadUsers = async (force = false) => {
+            if (usersBusy && !force) return;
+            usersBusy = true;
+            userList.replaceChildren(loadingPlaceholder('Loading accounts'));
+            try {
+                const result = await state.cloud.listPlatformUsers({ query: userQuery.value, page: usersPage });
+                if (!panel.isConnected) return;
+                renderUsers(result);
+                renderPager(userPager, result, usersPage, value => { usersPage = value; }, () => void loadUsers());
+            } catch (requestError) { if (panel.isConnected) { userList.replaceChildren(); error.textContent = errorMessage(requestError); } }
+            finally { usersBusy = false; }
+        };
+        const loadServers = async (force = false) => {
+            if (serversBusy && !force) return;
+            serversBusy = true;
+            serverList.replaceChildren(loadingPlaceholder('Loading servers'));
+            try {
+                const result = await state.cloud.listPlatformRooms({ query: serverQuery.value, page: serversPage, includeClosed: includeClosed.checked });
+                if (!panel.isConnected) return;
+                renderServers(result);
+                renderPager(serverPager, result, serversPage, value => { serversPage = value; }, () => void loadServers());
+            } catch (requestError) { if (panel.isConnected) { serverList.replaceChildren(); error.textContent = errorMessage(requestError); } }
+            finally { serversBusy = false; }
+        };
+        const setView = next => {
+            view = next;
+            const usersActive = view === 'users';
+            usersView.hidden = !usersActive;
+            serversView.hidden = usersActive;
+            usersTab.classList.toggle('primary', usersActive);
+            serversTab.classList.toggle('primary', !usersActive);
+            usersTab.setAttribute('aria-pressed', String(usersActive));
+            serversTab.setAttribute('aria-pressed', String(!usersActive));
+            if (usersActive && !userList.children.length) void loadUsers();
+            if (!usersActive && !serverList.children.length) void loadServers();
+        };
+
+        usersView.append(element('div', { className: 'platform-directory-controls' }, [userQuery, userSearch]), userList, userPager);
+        serversView.append(element('div', { className: 'platform-directory-controls' }, [serverQuery, serverSearch]), includeClosedLabel, serverList, serverPager);
+        panel.append(
+            element('h3', { text: 'Platform directory' }),
+            element('p', { className: 'field-help', text: 'Owners and admins can search every Relay account and every community server, including private servers. Direct conversations and message contents stay private.' }),
+            tabs,
+            usersView,
+            serversView,
+            reason,
+            error
+        );
+        void loadUsers();
         return panel;
     }
 
