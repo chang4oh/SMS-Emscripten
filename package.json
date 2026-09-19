@@ -1,0 +1,15 @@
+{
+  "name": "relay-chat",
+  "version": "1.0.0",
+  "description": "Relay - Account-only space for rooms, friends, and focused conversation",
+  "main": "index.html",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": ["chat", "relay", "messaging"],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@vercel/speed-insights": "^1.0.12"
+  }
+}
